@@ -1,6 +1,6 @@
 # Minimal agentgateway setup
 
-This example connects `agw-token` to agentgateway **v1.6.0** and one Claude model on
+This example connects `agw-token` to agentgateway **v1.8.0** and one Claude model on
 Vertex AI. It accepts Google Workspace users from `example.com` and Entra users from
 one tenant. It grants model access to everyone who matches those organization rules.
 For an explicit user roster, budgets, UI access, and Cloud Run or Kubernetes deployment,
@@ -8,7 +8,7 @@ use the [full deployment recipe](agent-gateway-deployment.md).
 
 ## Prerequisites
 
-- Install [agentgateway v1.6.0](https://github.com/agentgateway/agentgateway/releases/tag/v1.6.0)
+- Install [agentgateway v1.8.0](https://github.com/agentgateway/agentgateway/releases/tag/v1.8.0)
   and [agw-token](../README.md#install).
 - Enable Vertex AI in your Google Cloud project, enable access to the Claude model you
   intend to use, and check its availability and quota in your selected region.
@@ -27,7 +27,7 @@ ID everywhere they appear. Remove an unused identity provider and its correspond
 allow rule. The loopback listener is for local testing; remote deployments need HTTPS.
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/agentgateway/agentgateway/v1.6.0/schema/config.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/agentgateway/agentgateway/v1.8.0/schema/config.json
 gateways:
   default:
     bindAddress: 127.0.0.1

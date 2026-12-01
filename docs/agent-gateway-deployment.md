@@ -1,7 +1,7 @@
 # Gateway deployment with budgets and UI access
 
 Start with the [minimal gateway example](agent-gateway.md) to check authentication and
-model access. This larger recipe targets agentgateway **v1.6.0** and adds a user roster,
+model access. This larger recipe targets agentgateway **v1.8.0** and adds a user roster,
 per-person budgets, an OIDC-protected UI, and deployment on Cloud Run or Kubernetes.
 
 The [agentgateway](https://agentgateway.dev) configuration accepts the
@@ -79,7 +79,7 @@ if you use your own helper client, replace the gcloud audience with that client 
 
 ### Generate the price catalog
 
-Install `agctl` from the [agentgateway v1.6.0 release](https://github.com/agentgateway/agentgateway/releases/tag/v1.6.0)
+Install `agctl` from the [agentgateway v1.8.0 release](https://github.com/agentgateway/agentgateway/releases/tag/v1.8.0)
 and generate agentgateway's catalog format from models.dev:
 
 ```sh
@@ -92,7 +92,7 @@ including the exact Vertex model IDs. Refresh the file when you change models or
 and review its diff alongside the configuration. See the
 [catalog import reference](https://agentgateway.dev/docs/kubernetes/latest/reference/agctl/agctl-catalog-import/).
 
-Version 1.6.0 also includes a built-in catalog. An imported base catalog competes with it
+Version 1.8.0 also includes a built-in catalog. An imported base catalog competes with it
 by generation timestamp; the newer base wins. Missing model prices can leave traffic
 unpriced, so verify recorded costs before relying on dollar budgets. This recipe mounts
 an explicit catalog to make the selected rates reviewable. See
@@ -110,7 +110,7 @@ service survive cold starts and run more than one instance. `catalog.json` is th
 generated in the preceding step.
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/agentgateway/agentgateway/v1.6.0/schema/config.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/agentgateway/agentgateway/v1.8.0/schema/config.json
 #
 # agentgateway, fronting Claude and Gemini on Vertex AI in example-project.
 #
@@ -127,9 +127,10 @@ config:
   # budget counters, which is what lets the service survive cold starts
   storage:
     mode: readOnly
-  # the built-in expression resolves jwt.sub first, so an identity would log as
-  # an opaque subject; the address first makes the analytics filters readable,
-  # and the group comes off the roster entry the token matched. Same claim order
+  # the built-in expression resolves jwt.email and then jwt.sub, and Entra's
+  # email claim may be an alias or absent, so an identity could log under a
+  # different address than its roster entry or as an opaque subject. Set it
+  # explicitly; the group comes off the roster entry the token matched. Same claim order
   # and case fold as the x-api-key stamp below, so the log shows the address the
   # budget is keyed on; sub stays outside the fold because a subject is opaque
   # and case-sensitive. coalesce skips an erroring argument, so the fold of a
@@ -406,7 +407,7 @@ Bake the config and generated price catalog into an image. Save this as `Dockerf
 beside `config.yaml` and `catalog.json`, in a directory containing no credential files:
 
 ```dockerfile
-FROM cr.agentgateway.dev/agentgateway:v1.6.0
+FROM cr.agentgateway.dev/agentgateway:v1.8.0
 COPY config.yaml catalog.json /config/
 CMD ["-f", "/config/config.yaml"]
 ```
@@ -558,7 +559,7 @@ spec:
       serviceAccountName: agentgateway
       containers:
       - name: agentgateway
-        image: cr.agentgateway.dev/agentgateway:v1.6.0
+        image: cr.agentgateway.dev/agentgateway:v1.8.0
         args: ["-f", "/config/config.yaml"]
         ports:
         - name: http
@@ -622,7 +623,7 @@ The `agentgateway-standalone` Helm chart deploys the same thing. Put the config 
 
 ```sh
 helm install agentgateway oci://cr.agentgateway.dev/charts/agentgateway-standalone \
-  --version v1.6.0 -f values.yaml
+  --version v1.8.0 -f values.yaml
 ```
 
 The chart's ConfigMap only holds `config.yaml`, so add `catalog.json` with

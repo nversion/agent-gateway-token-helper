@@ -36,7 +36,7 @@ document says "harness" for any of them.
 | Harness (Claude Desktop, Claude Code, Codex, ...) | Employee laptop | The AI assistant application. Sends prompts, including file contents and tool output, to the gateway. |
 | `agw-token` (this repository, MIT) | Employee laptop, installed by MDM | Obtains, stores and refreshes the employee's ID token. Open source; runtime dependencies are the Go standard library and `golang.org/x` only. |
 | Identity provider | Entra ID or Google Workspace | Authenticates the employee with the organization's normal MFA and Conditional Access policies. |
-| agentgateway (open source) | Cloud Run or Kubernetes, organization's cloud | Verifies tokens, authorizes, budgets, logs, routes to models. |
+| agentgateway (open source, Apache 2.0) | Cloud Run or Kubernetes, organization's cloud | Verifies tokens, authorizes, budgets, logs, routes to models. See [agentgateway assessment](#agentgateway-assessment). |
 | PostgreSQL | Same region as the gateway | Request log and budget counters. |
 | Model provider | Vertex AI, Bedrock or AI Foundry | Inference under the organization's own contract with that cloud provider. |
 
@@ -104,6 +104,40 @@ gateway.
   source. Deployed and updated by MDM, with machine-wide configuration pinned by an
   administrator-owned file. See [DEVELOPMENT.md](DEVELOPMENT.md#verifying-a-release-against-the-source).
 
+## agentgateway assessment
+
+`agw-token` is covered under Supply chain above. The gateway is a separate open source
+project. The facts below are from December 2026; recheck them against its
+[repository](https://github.com/agentgateway/agentgateway) and
+[security advisories](https://github.com/agentgateway/agentgateway/security/advisories).
+
+- **Licence and governance.** Apache License 2.0, and a Linux Foundation project with a
+  public charter and technical steering committee. The source can be reviewed, built and
+  forked, and nothing depends on a vendor: there is no licence, hosted service or
+  contract in the request path.
+- **Maturity.** The proxy is written in Rust, a memory-safe language. About 300
+  contributors and a minor release roughly every month, which lowers the risk of
+  abandonment and unfixed bugs compared to projects with a few maintainers. It is also
+  young (first commit March 2025) and changes quickly.
+- **Operational control.** The organization runs it in its own environment, under the
+  network, identity, logging, scanning, patching and monitoring controls it already has.
+- **Vulnerabilities.** Twelve advisories published, none critical, all fixed in v1.8.0
+  or later. Nine concern Model Context Protocol (MCP) routing or the optional Kubernetes
+  controller, neither of which this setup uses. Fixes ship in the next minor release,
+  not as patches to older ones. Only one advisory has a CVE identifier (CVE-2026-29791,
+  fixed in v0.12.0), so a scanner that matches on CVE alone misses the rest.
+
+agentgateway is suitable for this use on these conditions:
+
+1. Run a pinned version in which all published advisories are fixed, and follow new
+   releases through the normal patch and change process, roughly monthly.
+2. Scan the deployed artifact on every deployment with a scanner that reads GitHub
+   advisories as well as CVEs, or subscribe to the project's advisories.
+3. Enable only the features in use, require a token on every route, and keep the admin
+   interface private.
+4. After each deployment, check that requests with no token, an expired token, and a
+   valid token from another tenant or domain are rejected.
+
 ## Harness updates
 
 The gateway and helper control model access, not the harness binaries. Each harness
@@ -147,4 +181,5 @@ in the patch process.
 | Refresh token stolen from a laptop | OS secret store, MDM-managed encrypted disks, identity-provider session policies; disable the account to cut refresh. Same exposure as any other OIDC session on the laptop. |
 | Employee calls the gateway outside the harness (e.g. `curl`) | By design; roster, budget and logging apply regardless of client. |
 | Sensitive data in prompts | Reaches only the organization's gateway and cloud provider; set usage guidance and decide on body logging. |
+| Vulnerability in agentgateway exploited before it is patched | Its cloud identity is limited to model inference; budgets and logging make abuse visible; monthly upgrades as above. |
 | Gateway outage | Stateless instances share the database; run more than one. Affects only the harnesses. |

@@ -48,7 +48,9 @@ MSI finds and replaces an installed one.
 
 `README.md` is a short intro; link to other files with relative paths. Harness setup lives in `docs/` (one file
 per harness), configuration reference in `docs/configuration.md`, and building, CI,
-verification, releasing and signing in `DEVELOPMENT.md`.
+verification, releasing and signing in `DEVELOPMENT.md`. The agentgateway assessment in
+`COMPLIANCE.md` states dated facts (advisory counts, fixed version); recheck them when
+editing it.
 
 `docs/` is also the GitHub Pages site (https://agw-token.nversion.dk/),
 published by `.github/workflows/pages.yaml` on every push to `main` that touches it.
