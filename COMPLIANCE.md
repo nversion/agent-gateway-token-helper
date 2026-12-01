@@ -92,7 +92,8 @@ gateway.
   [Vertex AI](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/data-governance),
   [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html) or
   [Microsoft Foundry](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/openai/data-privacy).
-  This setup adds no processor of its own.
+  This setup adds no processor of its own. For Google Cloud, the settings, policies,
+  legal texts and an audit script are in [docs/gcp-compliance.md](docs/gcp-compliance.md).
 - **Logging and budgets.** Each request is attributed to the verified user and group with
   model, token counts, cost and time. Budgets are per person over a rolling 30-day
   window and block when exceeded. The gateway UI is OIDC-protected and read-only;

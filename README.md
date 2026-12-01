@@ -121,3 +121,4 @@ and a note on where each file goes on Windows, macOS and Linux. The guides expla
 - [Configuration](docs/configuration.md): profiles, presets, your own client, token storage and validation.
 - [Development](DEVELOPMENT.md): building, testing, verifying and releasing.
 - [Compliance overview](COMPLIANCE.md): the full setup described for compliance and security review, with a diagram.
+- [Google Cloud compliance](docs/gcp-compliance.md): keeping data in the EU, out of training and unshared with Anthropic, with an audit script and links to Google's terms.
