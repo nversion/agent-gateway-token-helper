@@ -1,8 +1,71 @@
 # Compliance overview
 
-How AI harnesses are deployed on employee laptops with model traffic routed through a
-self-operated [agentgateway](https://agentgateway.dev), with `agw-token` signing employees
-in through the organization's existing identity provider.
+This document is for compliance, legal and security reviewers who must decide whether
+employees may use AI assistants such as Claude Code, Claude Desktop and Codex. It
+describes one way to deploy them: the AI models run on the organization's own Google
+Cloud or AWS account, all traffic passes through a gateway the organization operates
+([agentgateway](https://agentgateway.dev)), and employees sign in with their normal
+corporate account through a small signed program, `agw-token`.
+
+It states what the organization controls itself, what rests on a contract with the cloud
+provider, and which risks remain. It is technical guidance, not legal advice. Statements
+about vendors' terms and products were checked in December 2026 and change over time;
+follow the links and recheck them.
+
+## Why this setup
+
+AI assistants send source code, documents and command output to an AI model as part of
+every prompt. An organization that must keep such data in the EU (or another region), or
+that has other legal or contractual limits on where data goes and who processes it, meets
+three obstacles when employees use the model vendor's own service:
+
+- **Location.** Anthropic's own service has no EU option. Its
+  [data residency documentation](https://platform.claude.com/docs/en/build-with-claude/data-residency)
+  offers processing in the US or "global" (any location), and storage in the US only.
+  Google Cloud and AWS offer the same Claude models on endpoints that process requests
+  inside the EU. The gateway also supports Microsoft Azure, but as of 3 December 2026
+  Azure does not offer Claude models with EU-only processing (see
+  [Data residency](#controls) below).
+- **Processor.** Buying from the model vendor adds a new data processor, with its own
+  data processing agreement, transfer assessment and vendor review. Most organizations
+  have already assessed and contracted with Google Cloud or AWS. When the models are
+  served from that account, prompts are processed under the existing contract, and the
+  cloud provider states that the model vendor does not receive them (see
+  [Data residency](#controls) below).
+- **Control and evidence.** With a vendor API key on each laptop, the organization has no
+  record of its own of who sent what to which model, and no single place to enforce
+  where requests go, who may send them, or how much they may spend.
+
+Training on customer data is *not* what separates the options. Anthropic's
+[Commercial Terms](https://www.anthropic.com/legal/commercial-terms) prohibit it
+("Anthropic may not train models on Customer Content from Services"), and so do Google
+Cloud's terms. The difference is where the data is processed and which company processes
+it.
+
+Each part of the setup answers one of these obstacles:
+
+| Part | What it gives the organization |
+|---|---|
+| Models hosted on Google Cloud or AWS | Processing in regions the organization chooses, under a contract and data processing agreement it already has. No new processor. |
+| agentgateway, run by the organization | One control point for all AI traffic. It decides which region and provider each model request goes to, verifies who is asking, checks them against a roster, enforces a spend budget and writes an audit log naming the person. The provider or model can be changed centrally without touching laptops, so the organization is not locked to one vendor. Only the gateway holds cloud credentials. |
+| `agw-token` | Sign-in with the corporate account, with the organization's existing multi-factor and access policies. No API keys to hand out, store or rotate; access ends when the account is disabled. The program is open source, signed for Windows and macOS, and installed by the organization's device management (MDM). |
+| [Setup generator](https://agw-token.nversion.dk/) and [MDM guide](docs/mdm.md) | The configuration files for each assistant, ready to push by MDM as administrator-owned policy. Every laptop gets the same reviewed settings, and managed settings take precedence over an employee's own. |
+
+What the setup does not do:
+
+- It does not replace the contract. Training, retention and abuse monitoring by the cloud
+  provider are governed by that provider's terms, which the organization must read and
+  file.
+- The location guarantee depends on configuration: the gateway must name an EU endpoint
+  for every model, and the cloud account's policies should block the others. The cloud
+  providers also offer cheaper "global" endpoints with no location commitment.
+- The assistants are still vendor software. They contact their vendor directly for
+  updates and, unless turned off, telemetry (see [Harness updates](#harness-updates)).
+- The gateway can also route tool connections (Model Context Protocol, MCP) and apply
+  further policies. Those features are outside this assessment; enabling them calls for
+  a new review (see [agentgateway assessment](#agentgateway-assessment)).
+
+## Terms and overview
 
 A *harness* is the AI assistant application the employee works in: Claude Desktop,
 Claude Code, Codex (each as a desktop app, terminal tool or IDE extension) or any other
@@ -92,8 +155,26 @@ gateway.
   [Vertex AI](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/data-governance),
   [Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html) or
   [Microsoft Foundry](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/openai/data-privacy).
-  This setup adds no processor of its own. For Google Cloud, the settings, policies,
-  legal texts and an audit script are in [docs/gcp-compliance.md](docs/gcp-compliance.md).
+  This setup adds no processor of its own.
+  - *Google Cloud:* the `eu` multi-region endpoint processes requests in EU member
+    states only, and Google states that prompts are not shared with the model vendor
+    unless the organization opts in. The settings, policies, legal texts and an audit
+    script are in [docs/gcp-compliance.md](docs/gcp-compliance.md).
+  - *AWS:* an EU
+    [geographic inference profile](https://docs.aws.amazon.com/bedrock/latest/userguide/geographic-cross-region-inference.html)
+    (model IDs starting with `eu.`) keeps requests within AWS's EU Regions; a profile
+    starting with `global.` does not, and should be denied by service control policy.
+    AWS's [data protection page](https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html)
+    states that model providers "don't have access to Amazon Bedrock logs or to customer
+    prompts and completions". This repository has no AWS counterpart to the Google Cloud
+    guide yet; confirm training and retention in AWS's service terms.
+  - *Azure:* agentgateway can route to Microsoft Foundry as well, but as of 3 December
+    2026 Azure does not offer Anthropic's Claude models with processing limited to the
+    EU. Microsoft's
+    [Claude models page](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/claude-models)
+    lists two deployment types: Global Standard (any Azure region) and Data Zone
+    Standard for the US only. Azure is therefore not an option for Claude where data
+    must stay in the EU. This may change; recheck that page.
 - **Logging and budgets.** Each request is attributed to the verified user and group with
   model, token counts, cost and time. Budgets are per person over a rolling 30-day
   window and block when exceeded. The gateway UI is OIDC-protected and read-only;
