@@ -27,12 +27,14 @@ const base = {
     googleClientId: "", googleClientSecret: "", profile: "work",
     issuer: "", clientId: "", scopes: "openid email profile offline_access", redirectPort: "",
     winDir: "C:\\Program Files\\Agent Gateway helper\\", macDir: "/usr/local/bin/", linuxDir: "/opt/agw/bin",
-    hive: "HKLM", regInts: "dword", ttl: "240", timeout: "300", org: "Contoso \"Quotes\" & Co", prefix: "com.contoso."
+    hive: "HKLM", regInts: "dword", noBetas: "", ttl: "240", timeout: "300", org: "Contoso \"Quotes\" & Co", prefix: "com.contoso."
 };
 const configs = {
     entra: base,
     entraTenant: { ...base, tenant: "contoso.onmicrosoft.com", hive: "HKCU", regInts: "string", mcpUrl: "https://agw.example.com/mcp" },
     google: { ...base, provider: "google", hd: "example.com", ttl: "1800" },
+    // No registry access: the Windows file for Claude Desktop is a Claude Code settings.json.
+    noRegistry: { ...base, hive: "none", noBetas: "1", ttl: "1800" },
     // Own client registrations for the presets: agw-token.json carries the client, the harness files do not change.
     entraClient: { ...base, tenant: "contoso.onmicrosoft.com", entraClientId: "00001111-AAAA-2222-bbbb-3333cccc4444" },
     googleClient: { ...base, provider: "google", googleClientId: "123456789012-abc.apps.googleusercontent.com", googleClientSecret: "GOCSPX-not-a-secret" },
@@ -92,7 +94,11 @@ for (const [name, form] of Object.entries(configs)) {
                         expect(p["client-secret"] === (c.clientSecret || undefined), id + ": client-secret, got " + p["client-secret"]);
                     }
                 }
-                if (k.file === "settings.json") { expect(o.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS === String(c.ttl * 1000), id + ": TTL ms"); }
+                if (k.file === "settings.json") {
+                    expect(o.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS === String(c.ttl * 1000), id + ": TTL ms");
+                    expect(o.env.ANTHROPIC_BASE_URL === c.gateway && o.apiKeyHelper === [c.binary, ...c.args].join(" "), id + ": gateway and helper");
+                    expect(o.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS === (c.noBetas ? "1" : undefined), id + ": experimental betas");
+                }
                 if (k.file === ".mcp.json") { expect(/--output headers$/.test(o.mcpServers.gateway.headersHelper), id + ": headersHelper"); }
                 break;
             }
@@ -149,6 +155,8 @@ for (const [name, form] of Object.entries(configs)) {
     const harnesses = new Set(cards.map((k) => k.harness));
     for (const h of ["desktop", "code", "codex", "other"]) { expect(harnesses.has(h), name + ": no cards for " + h); }
     expect(harnesses.has("json") === AGW.needsConfigFile(c), name + ": agw-token.json presence");
+    const winDesktop = cards.filter((k) => k.harness === "desktop" && k.os === "windows").map((k) => k.file).join();
+    expect(winDesktop === (c.hive === "none" ? "settings.json" : "claude-gateway.reg"), name + ": Windows file for Claude Desktop, got " + winDesktop);
     for (const os of ["windows", "macos", "linux"]) { expect(cards.some((k) => k.harness === "desktop" && k.os === os), name + ": no Claude Desktop file for " + os); }
 }
 

@@ -80,6 +80,11 @@ Windows Registry Editor Version 5.00
 "inferenceCredentialHelperTimeoutSec"=dword:0000012c
 ```
 
+A user who may not write either key cannot give Claude Desktop managed settings. What
+is left is the user's own [Claude Code settings file](claude-code.md#model-traffic-through-the-gateway),
+which sends Claude Code through the gateway but leaves Claude Desktop itself as it was.
+The setup generator's "No registry access" choice produces that file.
+
 **macOS:** unzip the release to a fixed location, for example
 `/usr/local/bin/agw-token-entra`. The settings go in the `com.anthropic.claudefordesktop`
 preference domain, delivered by a configuration profile. The in-app configuration window

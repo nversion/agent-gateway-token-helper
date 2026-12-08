@@ -28,6 +28,14 @@ minutes above stay under the 5 minutes of validity `agw-token` guarantees by def
 `min-valid` in the profile above the TTL, for example `"min-valid": "10m"` with a TTL of
 `"300000"`.
 
+When the gateway's backend rejects the `anthropic-beta` header, as Vertex AI does, and
+the gateway does not [strip it](agent-gateway-deployment.md), add
+`"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"` to `env`.
+
+The file belongs to the user, so it also works on a Windows machine where the user
+cannot write the registry values [Claude Desktop](claude-desktop.md) needs. The setup
+generator's "No registry access" choice produces it in place of the `.reg` file.
+
 ## MCP servers behind the gateway
 
 `headersHelper` runs a command that prints a JSON object of HTTP headers. Put this

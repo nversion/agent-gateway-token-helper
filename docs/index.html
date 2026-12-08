@@ -297,14 +297,27 @@ sent anywhere. The background is in the
     </fieldset>
 
     <fieldset>
+        <legend>Claude Code</legend>
+        <label>
+            <span class="name">Experimental betas</span>
+            <select id="no-betas">
+                <option value="">Send (default)</option>
+                <option value="1">Disable (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS)</option>
+            </select>
+            <small>Disable when the backend, such as Vertex AI, rejects the <code>anthropic-beta</code> header and the gateway does not strip it.</small>
+        </label>
+    </fieldset>
+
+    <fieldset>
         <legend>Claude Desktop</legend>
         <label>
             <span class="name">Windows registry hive</span>
             <select id="hive">
                 <option value="HKLM">HKEY_LOCAL_MACHINE (all users, needs admin)</option>
                 <option value="HKCU">HKEY_CURRENT_USER (this user only)</option>
+                <option value="none">No registry access (.claude\settings.json)</option>
             </select>
-            <small>Claude Desktop ignores HKCU entirely when anything is set under HKLM.</small>
+            <small>Claude Desktop ignores HKCU entirely when anything is set under HKLM. Without rights to write either key, the Windows file becomes the user's Claude Code <code>settings.json</code>.</small>
         </label>
         <label>
             <span class="name">Registry integers</span>
@@ -382,7 +395,9 @@ var AGW = (function () {
             clientSecret: p === "google" ? (f.googleClientSecret || "").trim() : "",
             scopes: (f.scopes || "").trim(),
             redirectPort: (f.redirectPort || "").trim(),
-            hive: f.hive === "HKCU" ? "HKCU" : "HKLM",
+            // "none": the user cannot write the policy key, so Windows gets a Claude Code settings.json.
+            hive: f.hive === "HKCU" || f.hive === "none" ? f.hive : "HKLM",
+            noBetas: f.noBetas === "1",
             regInts: f.regInts === "string" ? "string" : "dword",
             ttl: parseInt(f.ttl, 10),
             timeout: parseInt(f.timeout, 10),
@@ -625,13 +640,12 @@ var AGW = (function () {
     }
 
     function genClaudeCodeSettings(c) {
-        return JSON.stringify({
-            apiKeyHelper: helperCommand(c),
-            env: {
-                ANTHROPIC_BASE_URL: c.gateway,
-                CLAUDE_CODE_API_KEY_HELPER_TTL_MS: String(c.ttl * 1000)
-            }
-        }, null, 2) + "\n";
+        var env = {
+            ANTHROPIC_BASE_URL: c.gateway,
+            CLAUDE_CODE_API_KEY_HELPER_TTL_MS: String(c.ttl * 1000)
+        };
+        if (c.noBetas) { env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = "1"; }
+        return JSON.stringify({ apiKeyHelper: helperCommand(c), env: env }, null, 2) + "\n";
     }
 
     function genMcpJSON(c) {
@@ -812,8 +826,20 @@ var AGW = (function () {
     function cards(c, uuids) {
         var out = [];
 
-        // Claude Desktop
-        out.push({
+        // Claude Desktop. Without registry access there are no managed settings on Windows:
+        // the user's own Claude Code settings file is what is left.
+        out.push(c.hive === "none" ? {
+            harness: "desktop", os: "windows", file: "settings.json", mime: "application/json",
+            dest: HOME.windows + ".claude\\settings.json (merge into an existing file)",
+            content: genClaudeCodeSettings(c),
+            steps: compact([
+                installStep(c, "windows"),
+                configStep(c, "windows"),
+                loginStep(c, "windows"),
+                "Merge the keys into <code>" + xml(HOME.windows) + ".claude\\settings.json</code>; create the <code>.claude</code> folder if it is missing. The file belongs to the user, so it needs no administrator rights and no access to <code>SOFTWARE\\Policies\\Claude</code>.",
+                "This is the same file as on the Claude Code tab: Claude Code reads it, and runs <code>" + xml(helperCommand(c)) + "</code> from <code>PATH</code>, reusing the token for " + c.ttl + " seconds. It does not put Claude Desktop itself on third-party inference; that takes the registry values (choose a hive above) or the in-app window under Help &gt; Troubleshooting &gt; Enable Developer Mode, then Developer &gt; Configure Third-Party Inference."
+            ])
+        } : {
             harness: "desktop", os: "windows", file: "claude-gateway.reg", mime: "text/plain",
             dest: (c.hive === "HKLM" ? "HKLM" : "HKCU") + "\\SOFTWARE\\Policies\\Claude (imported with reg import or Group Policy)",
             content: genReg(c),
@@ -972,7 +998,7 @@ if (typeof document !== "undefined") {
         gateway: "gateway", mcpUrl: "mcp-url", tenant: "tenant", entraClientId: "entra-client-id", hd: "hd",
         googleClientId: "google-client-id", googleClientSecret: "google-client-secret", profile: "profile", issuer: "issuer",
         clientId: "client-id", scopes: "scopes", redirectPort: "redirect-port", winDir: "win-dir", macDir: "mac-dir",
-        linuxDir: "linux-dir", hive: "hive", regInts: "reg-ints", ttl: "ttl", timeout: "timeout", org: "org", prefix: "prefix"
+        linuxDir: "linux-dir", hive: "hive", regInts: "reg-ints", noBetas: "no-betas", ttl: "ttl", timeout: "timeout", org: "org", prefix: "prefix"
     };
     var state = { harness: "desktop", platform: "all" };
     var contents = {};
