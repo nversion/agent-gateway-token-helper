@@ -65,6 +65,37 @@ What the setup does not do:
   further policies. Those features are outside this assessment; enabling them calls for
   a new review (see [agentgateway assessment](#agentgateway-assessment)).
 
+## Alternatives
+
+The simpler route is to buy seats from the vendor. The table shows what each option
+gains and gives up compared to this setup, as of 10 December 2026.
+
+| Alternative | For | Against |
+|---|---|---|
+| Personal plans paid by the employee or expensed (Claude Free, Pro and Max; Copilot Free, Pro and Pro+) | Cheapest and needs no setup. | Consumer terms, not a contract with the organization. Prompts and code are used for model training unless each user opts out ([Anthropic](https://privacy.claude.com/en/articles/10023580-is-my-data-used-for-model-training), [GitHub](https://github.blog/changelog/2026-03-25-updates-to-our-privacy-statement-and-terms-of-service-how-we-use-your-data/)). No EU processing, no central control or log. |
+| [Claude Team or Enterprise](https://claude.com/pricing) | No training on the organization's content by default. Nothing to operate. Team is a flat fee per seat (20 to 25 USD a month, or 100 to 125 USD for a premium seat with more usage), which can cost less for heavy users. | Anthropic becomes a new processor. Anthropic documents no EU processing option. Enterprise is 20 USD per seat plus usage at API rates, so it costs more than this setup, not less. |
+| [Copilot Business](https://docs.github.com/en/copilot/get-started/plans) on github.com. This is the plan an organization on GitHub Team gets. | No training on customer data. 19 USD per seat a month including 19 USD of usage. GitHub is often a processor already. | No commitment to process in the EU. A different assistant: it does not cover Claude Code, Claude Desktop or Codex. Its [Claude coding agent](https://docs.github.com/en/copilot/concepts/agent-capabilities/about-agents/about-third-party-coding-agents), built on the Claude Agent SDK that Claude Code also uses, comes closest and works on GitHub Team, but it is a public preview that installs an Anthropic GitHub App, and the data residency policy below does not cover preview features. |
+| [Copilot with data residency](https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/github-copilot-with-data-residency) | As Copilot Business, and inference stays in the EU. | Not available on GitHub Team: it needs the GitHub Enterprise plan in its [data residency](https://docs.github.com/en/enterprise-cloud@latest/admin/data-residency/about-github-enterprise-cloud-with-data-residency) variant, which is hosted on a separate `ghe.com` address, so an existing organization on github.com must upgrade and migrate. The policy is off by default, usage costs 10 percent more, preview features are not covered, and only the models on the EU list can be used. For Anthropic that list has Claude Haiku 4.5 and 5.5, Sonnet 5 and 5.5 and Opus 5.5, but not Sonnet 4.6, Opus 4.8 or the Fable models. GitHub does not say which company hosts them in the EU. |
+
+Which Copilot plan an organization can buy follows from its GitHub plan. On GitHub Free
+or GitHub Team it is Copilot Business. Copilot Enterprise (39 USD per seat a month) is
+sold only with GitHub Enterprise Cloud, and differs from Copilot Business in features
+and included usage, not in where data is processed. EU processing comes only with the
+data residency variant of GitHub Enterprise Cloud, with either Copilot plan.
+
+Two points decide most cases:
+
+- **Training and location are separate questions.** Only the personal plans train on
+  prompts by default. The business plans do not, but apart from Copilot with data
+  residency they still process outside the EU. If employees have no approved option,
+  personal plans are what they tend to use.
+- **Cost.** This setup has no seat fee and pays the cloud provider's list price per
+  token, about 10 percent higher on EU endpoints. Anthropic
+  [reports](https://code.claude.com/docs/en/costs) an average of 150 to 250 USD per
+  developer a month for Claude Code at such rates. The options that bill usage on top of
+  the seat (Claude Enterprise, Copilot) cost about the same; only a flat-rate Claude Team
+  seat is clearly cheaper, and only for those who stay within its usage limit.
+
 ## Terms and overview
 
 A *harness* is the AI assistant application the employee works in: Claude Desktop,
