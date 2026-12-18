@@ -12,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -533,5 +535,147 @@ func TestNoAccountPicker(t *testing.T) {
 	c.mustToken()
 	if q := p.LastAuthorizeParams(); q.Has("prompt") || q.Has("login_hint") {
 		t.Fatalf("authorize params %v, want no prompt", q)
+	}
+}
+
+// freePort returns a loopback port that was free a moment ago.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	_ = l.Close()
+	return port
+}
+
+func TestProxy(t *testing.T) {
+	p := oidctest.Start(t, oidctest.Options{})
+	var mu sync.Mutex
+	var gotAuth, gotPath string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gotAuth, gotPath = r.Header.Get("Authorization"), r.URL.Path
+		mu.Unlock()
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	t.Cleanup(upstream.Close)
+	c := newCLI(t, p)
+	env := append(cleanEnv(), "AGW_HOME="+c.home)
+
+	keyCmd := exec.Command(binary, "proxy", "key")
+	keyCmd.Env = env
+	out, err := keyCmd.Output()
+	if err != nil {
+		t.Fatalf("proxy key: %v", err)
+	}
+	key := strings.TrimSpace(string(out))
+
+	addr := "127.0.0.1:" + strconv.Itoa(freePort(t))
+	args := append([]string{"proxy"}, c.args...)
+	args = append(args, "--gateway", upstream.URL+"/gw", "--proxy-listen", addr, "--no-browser", "--store", "file")
+	cmd := exec.Command(binary, args...)
+	cmd.Env = env
+	var stderr bytes.Buffer
+	var stderrMu sync.Mutex
+	pipe, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		sc := bufio.NewScanner(pipe)
+		for sc.Scan() {
+			stderrMu.Lock()
+			stderr.WriteString(sc.Text() + "\n")
+			stderrMu.Unlock()
+			if u, ok := strings.CutPrefix(sc.Text(), login.URLPrefix); ok {
+				go playBrowser(u)
+			}
+		}
+	}()
+	logs := func() string {
+		stderrMu.Lock()
+		defer stderrMu.Unlock()
+		return stderr.String()
+	}
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		if runtime.GOOS == "windows" {
+			_ = cmd.Process.Kill()
+		} else {
+			_ = cmd.Process.Signal(os.Interrupt)
+		}
+		<-scanned
+		_ = cmd.Wait()
+	}
+	t.Cleanup(stop)
+
+	get := func(path, key string) (int, string) {
+		req, _ := http.NewRequest(http.MethodGet, "http://"+addr+path, nil)
+		if key != "" {
+			req.Header.Set("x-goog-api-key", key)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(body)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		code, body := get("/.agw/status", "")
+		if code == http.StatusOK && strings.Contains(body, `"service":"agw-token-proxy"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("proxy did not answer: %d %s\nstderr:\n%s", code, body, logs())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if code, body := get("/v1/models", "wrong"); code != http.StatusUnauthorized {
+		t.Fatalf("wrong key: %d %s", code, body)
+	}
+	if code, body := get("/v1/models", key); code != http.StatusOK || body != `{"ok":true}` {
+		t.Fatalf("request: %d %s\nstderr:\n%s", code, body, logs())
+	}
+	tok := c.stored().IDToken
+	mu.Lock()
+	if gotAuth != "Bearer "+tok || gotPath != "/gw/v1/models" {
+		t.Errorf("gateway got Authorization %q, path %q", gotAuth, gotPath)
+	}
+	mu.Unlock()
+	code, body := get("/.agw/status", key)
+	if code != http.StatusOK || !strings.Contains(body, `"signed_in":true`) || !strings.Contains(body, "alice@example.com") {
+		t.Fatalf("status: %d %s", code, body)
+	}
+
+	// The token from the proxy's sign-in is the CLI's too.
+	if got, r := c.mustToken(); got != tok || r.logins != 0 {
+		t.Fatalf("the CLI did not reuse the proxy's sign-in (logins %d)", r.logins)
+	}
+
+	stop()
+	data, err := os.ReadFile(filepath.Join(c.home, "proxy.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "GET /v1/models 200") {
+		t.Errorf("log lacks the request:\n%s", data)
+	}
+	if strings.Contains(string(data), tok) || strings.Contains(string(data), key) {
+		t.Errorf("log contains the token or the key:\n%s", data)
 	}
 }

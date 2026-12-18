@@ -114,8 +114,8 @@ stage="$DIST/stage"
 release="$DIST/release"
 rm -rf "$signed" "$stage" "$release" "$DIST/notarized.sha256" "$DIST/signing.txt"
 mkdir -p "$signed" "$stage" "$release"
-cp -p "$DIST/unsigned"/agw-token-* "$signed/"
-(cd "$DIST/unsigned" && shasum -a 256 agw-token-*) >"$release/SHA256SUMS-unsigned"
+cp -p "$DIST/unsigned"/agw-token* "$signed/"
+(cd "$DIST/unsigned" && shasum -a 256 agw-token*) >"$release/SHA256SUMS-unsigned"
 
 # --- Windows ---------------------------------------------------------------
 
@@ -192,9 +192,9 @@ fi
 stage_platform() {
     local platform="$1" dir="$stage/$1" variant
     mkdir -p "$dir"
-    for variant in "${VARIANTS[@]}"; do
+    while IFS= read -r variant; do
         cp -p "$signed/$(binary_name "$variant" "$platform")" "$dir/$(short_name "$variant" "$platform")"
-    done
+    done < <(variants_for "$platform")
     cp LICENSE README.md "$dir/"
     echo "$dir"
 }
@@ -244,8 +244,9 @@ for platform in "${PLATFORMS[@]}"; do
     msiextract -C "$extracted" "$msi" >/dev/null
     contents=()
     while IFS= read -r -d '' f; do contents+=("$f"); done < <(find "$extracted" -name '*.exe' -print0)
-    [[ ${#contents[@]} -eq ${#VARIANTS[@]} ]] ||
-        die "$(basename "$msi") holds ${#contents[@]} executables, expected ${#VARIANTS[@]}"
+    expected="$(variants_for "$platform" | wc -l | tr -d ' ')"
+    [[ ${#contents[@]} -eq $expected ]] ||
+        die "$(basename "$msi") holds ${#contents[@]} executables, expected $expected"
     for f in "${contents[@]}"; do
         cmp -s "$f" "$stage/$platform/$(basename "$f")" ||
             die "$(basename "$msi"): $(basename "$f") differs from the packaged executable"
@@ -262,8 +263,9 @@ for platform in "${PLATFORMS[@]}"; do
     pkgutil --expand-full "$pkg" "$extracted"
     contents=()
     while IFS= read -r -d '' f; do contents+=("$f"); done < <(find "$extracted" -path '*/Payload/usr/local/bin/*' -type f -print0)
-    [[ ${#contents[@]} -eq ${#VARIANTS[@]} ]] ||
-        die "$(basename "$pkg") holds ${#contents[@]} executables, expected ${#VARIANTS[@]}"
+    expected="$(variants_for "$platform" | wc -l | tr -d ' ')"
+    [[ ${#contents[@]} -eq $expected ]] ||
+        die "$(basename "$pkg") holds ${#contents[@]} executables, expected $expected"
     for f in "${contents[@]}"; do
         cmp -s "$f" "$stage/$platform/$(basename "$f")" ||
             die "$(basename "$pkg"): $(basename "$f") differs from the packaged executable"
@@ -306,8 +308,8 @@ if [[ "$sign_macos" == 1 ]]; then
     echo "macos" >>"$DIST/signing.txt"
 fi
 
-cp -p "$signed"/agw-token-* "$release/"
-(cd "$release" && shasum -a 256 agw-token-* >SHA256SUMS)
+cp -p "$signed"/agw-token* "$release/"
+(cd "$release" && shasum -a 256 agw-token* >SHA256SUMS)
 rm -rf "$stage"
 
 [[ "$sign_macos" == 1 ]] || info "WARNING: macOS binaries are NOT signed"

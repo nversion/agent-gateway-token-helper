@@ -11,7 +11,8 @@ gateway configuration:
 
 1. The helper installer: the `.msi` or `.pkg` from the
    [releases page](https://github.com/nversion/agent-gateway-token-helper/releases),
-   plus an optional machine-wide `agw-token.json`.
+   plus an optional machine-wide `agw-token.json`, and for harnesses that need it, the
+   [local proxy at login](#starting-the-proxy-at-login).
 2. The Claude Desktop managed settings: the `.reg`, `.mobileconfig` or `.plist` from
    the [Claude Desktop guide](claude-desktop.md).
 3. The network allowances below.
@@ -153,6 +154,105 @@ root and world-readable.
 
 Extract the tarball into `/usr/local/bin` with your configuration management, or build a
 distribution package from it. There is no signed package.
+
+## Starting the proxy at login
+
+Harnesses that only take a static API key, such as [GitHub Copilot](copilot.md) and
+[Gemini CLI](gemini-cli.md), go through the [local proxy](proxy.md). Each user can turn
+it on with `agw-token proxy install`. To turn it on for every user of a device instead,
+deploy a machine-wide start-at-login entry together with a machine-wide `agw-token.json`
+that sets `gateway`:
+
+```json
+{
+  "profiles": {
+    "default": {
+      "provider": "entra",
+      "tenant": "contoso.onmicrosoft.com",
+      "gateway": "https://gateway.example.com"
+    }
+  }
+}
+```
+
+The entry runs `agw-token proxy --tray`, which exits at once and shows nothing for users
+with no `gateway` configured, so it is harmless on devices or accounts that do not use
+the proxy. If a user also has their own entry, the second proxy to start sees the first
+on the port and exits.
+
+### Proxy at login on Windows
+
+Install the `.msi` with the public property `AGW_PROXY_AUTOSTART=1`:
+
+```bat
+msiexec /i agw-token-1.2.3-windows-amd64.msi AGW_PROXY_AUTOSTART=1 /qn
+```
+
+In Intune, put `AGW_PROXY_AUTOSTART=1` in the line-of-business app's
+**Command-line arguments**, or in the Win32 app's install command. The MSI then adds the
+value `dk.nversion.agw-token.proxy` under `HKLM\Software\Microsoft\Windows\CurrentVersion\Run`,
+which runs `"C:\Program Files\Agent Gateway helper\agw-tokenw.exe" proxy --tray` at
+every login, and removes it on uninstall. The installer does not remember the property:
+pass it again with every upgrade, or the upgrade removes the value.
+
+To manage the value yourself instead, for example with Group Policy Preferences, create
+that registry value as a string with that command.
+
+### Proxy at login on macOS
+
+The `.pkg` has no install options, so deploy a LaunchAgent with your MDM's file or script
+feature, as `/Library/LaunchAgents/dk.nversion.agw-token.proxy.plist`, owned by
+`root:wheel` with mode `644`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dk.nversion.agw-token.proxy</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/agw-token</string>
+		<string>proxy</string>
+		<string>--tray</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>
+```
+
+It takes effect at the next login. This is the same entry `agw-token proxy install`
+writes for one user, under the same label, so a user's own entry and the machine-wide
+one never run side by side. A user who chooses **Quit** stops the proxy until the next
+login.
+
+### Proxy at login on Linux
+
+Install a desktop entry as `/etc/xdg/autostart/dk.nversion.agw-token.proxy.desktop`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Agent Gateway proxy
+Exec=/usr/local/bin/agw-token proxy --tray
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+```
+
+A user's own `~/.config/autostart` file of the same name, written by
+`agw-token proxy install`, takes precedence over it.
 
 ## Deploying the Claude Desktop settings
 

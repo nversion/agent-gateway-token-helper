@@ -5,7 +5,9 @@
 # Usage: scripts/build.sh [goos] [goarch]     (defaults to the host)
 #
 # Builds the plain binary and one per default-provider variant into build/, named like the
-# release assets (agw-token-google-windows-amd64.exe), and prints their SHA-256 sums.
+# release assets (agw-token-google-windows-amd64.exe), and prints their SHA-256 sums. For
+# Windows it also builds agw-tokenw-windows-<arch>.exe: the plain binary for the GUI
+# subsystem (-H windowsgui), which runs without a console window.
 #
 # The version stamped into the binary is $VERSION (a leading v is dropped), else the tag
 # at HEAD without its v, else the first 12 characters of the commit. To reproduce release
@@ -48,11 +50,15 @@ version="${version#v}"
 info "Building $GOOS/$GOARCH version $version with $GOTOOLCHAIN (cgo $CGO_ENABLED)"
 mkdir -p build
 built=()
-for variant in "${VARIANTS[@]}"; do
+while IFS= read -r variant; do
     name="$(binary_name "$variant" "$GOOS-$GOARCH")"
-    go build -trimpath -buildvcs=false \
-        -ldflags "-s -w -X main.version=$version -X main.defaultProvider=$variant" \
-        -o "build/$name" ./cmd/agw-token
+    ldflags="-s -w -X main.version=$version"
+    if [[ "$variant" == "$GUI" ]]; then
+        ldflags+=" -X main.defaultProvider= -H windowsgui"
+    else
+        ldflags+=" -X main.defaultProvider=$variant"
+    fi
+    go build -trimpath -buildvcs=false -ldflags "$ldflags" -o "build/$name" ./cmd/agw-token
     built+=("$name")
-done
+done < <(variants_for "$GOOS-$GOARCH")
 (cd build && shasum -a 256 "${built[@]}")

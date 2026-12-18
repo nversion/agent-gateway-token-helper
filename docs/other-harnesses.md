@@ -1,7 +1,9 @@
 # Other harnesses
 
 Any harness that can run a command to get a credential can use `agw-token` (raw output)
-or `agw-token --output headers`. Calls are cheap when the stored token is still valid,
+or `agw-token --output headers`. For a harness that only takes a static API key and a
+base URL, use the [local proxy](proxy.md); [GitHub Copilot](copilot.md) and
+[Gemini CLI](gemini-cli.md) have their own pages. Calls are cheap when the stored token is still valid,
 taking a few milliseconds with no network access. Calls sharing the same token cache
 key and state directory are serialized, so concurrent token requests reuse the first
 successful sign-in. Profile names do not isolate accounts; see

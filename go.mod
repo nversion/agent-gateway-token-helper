@@ -1,8 +1,9 @@
 module github.com/nversion/agent-gateway-token-helper
 
-go 1.27.4
+go 1.27.5
 
 require (
+	github.com/godbus/dbus/v5 v5.2.4
 	golang.org/x/oauth2 v0.37.0
 	golang.org/x/sys v0.49.0
 )

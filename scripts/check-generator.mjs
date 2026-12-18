@@ -27,7 +27,8 @@ const base = {
     googleClientId: "", googleClientSecret: "", profile: "work",
     issuer: "", clientId: "", scopes: "openid email profile offline_access", redirectPort: "",
     winDir: "C:\\Program Files\\Agent Gateway helper\\", macDir: "/usr/local/bin/", linuxDir: "/opt/agw/bin",
-    hive: "HKLM", regInts: "dword", noBetas: "", ttl: "240", timeout: "300", org: "Contoso \"Quotes\" & Co", prefix: "com.contoso."
+    hive: "HKLM", regInts: "dword", noBetas: "", ttl: "240", timeout: "300", org: "Contoso \"Quotes\" & Co", prefix: "com.contoso.",
+    proxyPort: "18484", copilotModel: "claude-sonnet", copilotApi: "messages", geminiModel: ""
 };
 const configs = {
     entra: base,
@@ -38,7 +39,8 @@ const configs = {
     // Own client registrations for the presets: agw-token.json carries the client, the harness files do not change.
     entraClient: { ...base, tenant: "contoso.onmicrosoft.com", entraClientId: "00001111-AAAA-2222-bbbb-3333cccc4444" },
     googleClient: { ...base, provider: "google", googleClientId: "123456789012-abc.apps.googleusercontent.com", googleClientSecret: "GOCSPX-not-a-secret" },
-    custom: { ...base, provider: "custom", issuer: "https://idp.example.com/realms/main", clientId: "agent-gateway", redirectPort: "8400+" }
+    custom: { ...base, provider: "custom", issuer: "https://idp.example.com/realms/main", clientId: "agent-gateway", redirectPort: "8400+",
+        proxyPort: "19000", copilotApi: "chat-completions", geminiModel: "gemini-2.5-pro" }
 };
 const uuids = { profile: "11111111-2222-4333-8444-555555555555", payload: "66666666-7777-4888-9999-AAAAAAAAAAAA" };
 const plutil = spawnSync("plutil", ["-help"]).status !== null;
@@ -55,6 +57,8 @@ const badClient = AGW.validate(AGW.derive({ ...base, provider: "google", googleC
 expect(badClient.problems.length === 1 && /client secret/.test(badClient.problems[0]), "a Google client ID without its secret must be reported, got " + JSON.stringify(badClient.problems));
 const badEntra = AGW.validate(AGW.derive({ ...base, entraClientId: "not-a-guid" }));
 expect(badEntra.problems.length === 1 && /GUID/.test(badEntra.problems[0]), "an Entra client ID that is not a GUID must be reported, got " + JSON.stringify(badEntra.problems));
+const badProxy = AGW.validate(AGW.derive({ ...base, proxyPort: "70000", copilotModel: "", geminiModel: "models/x" }));
+expect(badProxy.problems.length === 3, "a bad proxy port and model names must be reported, got " + JSON.stringify(badProxy.problems));
 
 for (const [name, form] of Object.entries(configs)) {
     const c = AGW.derive(form);
@@ -94,7 +98,20 @@ for (const [name, form] of Object.entries(configs)) {
                         expect(p["client-secret"] === (c.clientSecret || undefined), id + ": client-secret, got " + p["client-secret"]);
                     }
                 }
-                if (k.file === "settings.json") {
+                if (k.file === "chatLanguageModels.json") {
+                    expect(Array.isArray(o) && o.length === 1 && o[0].vendor === "customendpoint", id + ": provider group");
+                    expect(o[0].apiKey === "${input:agwProxyKey}", id + ": apiKey must be an input reference");
+                    expect(o[0].apiType === c.copilotApi, id + ": apiType");
+                    const mdl = o[0].models[0];
+                    for (const key of ["id", "name", "url", "toolCalling", "vision", "maxOutputTokens", "maxInputTokens"]) { expect(key in mdl, id + ": model needs " + key); }
+                    expect(mdl.url === "http://127.0.0.1:" + c.proxyPort && mdl.id === c.copilotModel, id + ": model url and id");
+                }
+                if (k.harness === "gemini") {
+                    expect(o.security.auth.selectedType === "gemini-api-key", id + ": selectedType");
+                    expect((o.model && o.model.name) === (c.geminiModel || undefined), id + ": model name");
+                    expect(o.privacy.usageStatisticsEnabled === false, id + ": usage statistics");
+                }
+                if (k.file === "settings.json" && k.harness !== "gemini") {
                     expect(o.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS === String(c.ttl * 1000), id + ": TTL ms");
                     expect(o.env.ANTHROPIC_BASE_URL === c.gateway && o.apiKeyHelper === [c.binary, ...c.args].join(" "), id + ": gateway and helper");
                     expect(o.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS === (c.noBetas ? "1" : undefined), id + ": experimental betas");
@@ -140,6 +157,10 @@ for (const [name, form] of Object.entries(configs)) {
                 expect(k.content.includes("timeout_ms = " + c.timeout * 1000), id + ": timeout");
                 break;
             }
+            case "env":
+                expect(k.content.includes("\nGOOGLE_GEMINI_BASE_URL=http://127.0.0.1:" + c.proxyPort + "\n"), id + ": base URL");
+                expect(/\nGEMINI_API_KEY=\S+\n/.test(k.content), id + ": key line");
+                break;
             case "sh":
             case "cmd":
                 expect(k.snippet === true, id + ": commands are a snippet");
@@ -153,11 +174,17 @@ for (const [name, form] of Object.entries(configs)) {
         }
     }
     const harnesses = new Set(cards.map((k) => k.harness));
-    for (const h of ["desktop", "code", "codex", "other"]) { expect(harnesses.has(h), name + ": no cards for " + h); }
+    for (const h of ["desktop", "code", "codex", "copilot", "gemini", "other"]) { expect(harnesses.has(h), name + ": no cards for " + h); }
     expect(harnesses.has("json") === AGW.needsConfigFile(c), name + ": agw-token.json presence");
     const winDesktop = cards.filter((k) => k.harness === "desktop" && k.os === "windows").map((k) => k.file).join();
     expect(winDesktop === (c.hive === "none" ? "settings.json" : "claude-gateway.reg"), name + ": Windows file for Claude Desktop, got " + winDesktop);
     for (const os of ["windows", "macos", "linux"]) { expect(cards.some((k) => k.harness === "desktop" && k.os === os), name + ": no Claude Desktop file for " + os); }
+    // The proxy steps start it with the gateway and the flags that select the configuration.
+    for (const k of cards.filter((k) => k.harness === "copilot" || (k.harness === "gemini" && k.file === ".env"))) {
+        const install = k.steps.find((s) => s.includes(" proxy install"));
+        expect(install && install.includes(" proxy install" + (c.args.length ? " " + c.args.join(" ") : "") + " --gateway " + c.gateway), name + "/" + k.harness + "/" + k.os + ": proxy install step " + install);
+        expect(install && install.includes("--proxy-listen") === (c.proxyPort !== 18484), name + "/" + k.harness + "/" + k.os + ": --proxy-listen only for another port");
+    }
 }
 
 // Spot checks on the highlighter.

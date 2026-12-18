@@ -11,11 +11,12 @@
       "unusedparams": true
     },
     "local": "github.com/nversion/agent-gateway-token-helper",
-    "buildFlags": ["-tags=integration"]
   },
   "go.formatTool": "goimports",
   "go.lintTool": "golangci-lint",
   "go.lintOnSave": "workspace",
-  "go.testFlags": ["-v"],
+  "go.testFlags": [
+    "-v"
+  ],
   "go.buildTags": "integration"
 }

@@ -3,14 +3,19 @@
   Windows Installer package for agw-token, built by scripts/build-msi.sh with wixl
   (msitools), which reads the WiX 3 schema.
 
-  Installs the three agw-token executables per machine into
+  Installs the three agw-token executables and agw-tokenw.exe (the same program without a
+  console, for starting the proxy at login) per machine into
   C:\Program Files\Agent Gateway helper and appends that directory to the system PATH.
   Tokens and user config stay per user, in %LOCALAPPDATA% and %APPDATA%.
+
+  The public property AGW_PROXY_AUTOSTART=1 (for MDM) also adds a Run value under HKLM
+  that starts the proxy with its tray icon at every login. Without it nothing
+  starts at login; each user can opt in with "agw-token proxy install".
 
   Variables (passed with -D):
     Version    numeric product version, a.b.c
     SourceDir  directory holding agw-token.exe, agw-token-google.exe,
-               agw-token-entra.exe, LICENSE and README.md
+               agw-token-entra.exe, agw-tokenw.exe, LICENSE and README.md
 
   The UpgradeCode must never change: it is what lets a newer MSI replace an installed
   one, and what package managers identify the product by.
@@ -32,6 +37,10 @@
 
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/nversion/agent-gateway-token-helper" />
     <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- Secure, so a value given on the msiexec command line reaches the server-side
+         install. It is not remembered: pass it again on every upgrade, or the Run value
+         is removed with the old version. -->
+    <Property Id="AGW_PROXY_AUTOSTART" Secure="yes" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
@@ -44,6 +53,15 @@
           </Component>
           <Component Id="AgwTokenEntra" Guid="*">
             <File Id="AgwTokenEntraExe" Name="agw-token-entra.exe" Source="$(var.SourceDir)/agw-token-entra.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="AgwTokenW" Guid="*">
+            <File Id="AgwTokenWExe" Name="agw-tokenw.exe" Source="$(var.SourceDir)/agw-tokenw.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="ProxyAutostart" Guid="4F1E2D8A-3C1B-4B7E-9A55-6D2C0B7E8F31">
+            <Condition>AGW_PROXY_AUTOSTART = "1"</Condition>
+            <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                           Name="dk.nversion.agw-token.proxy" Type="string"
+                           Value="&quot;[INSTALLDIR]agw-tokenw.exe&quot; proxy --tray" KeyPath="yes" />
           </Component>
           <Component Id="Docs" Guid="*">
             <File Id="License" Name="LICENSE" Source="$(var.SourceDir)/LICENSE" KeyPath="yes" />
@@ -61,6 +79,8 @@
       <ComponentRef Id="AgwToken" />
       <ComponentRef Id="AgwTokenGoogle" />
       <ComponentRef Id="AgwTokenEntra" />
+      <ComponentRef Id="AgwTokenW" />
+      <ComponentRef Id="ProxyAutostart" />
       <ComponentRef Id="Docs" />
       <ComponentRef Id="Path" />
     </Feature>
