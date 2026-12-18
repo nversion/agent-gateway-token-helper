@@ -55,4 +55,8 @@ var defaults = map[string]string{
 	"login-timeout":     "5m",
 	"store":             "auto",
 	"output":            "raw",
+	// 18484 is not in IANA's service name and port number registry.
+	"proxy-listen":         "127.0.0.1:18484",
+	"proxy-login-wait":     "25s",
+	"proxy-login-cooldown": "10m",
 }

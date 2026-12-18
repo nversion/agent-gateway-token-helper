@@ -14,9 +14,10 @@ staticcheck, unused, misspell, modernize, plus gofmt and goimports. Details that
   go in three groups - stdlib, third-party, then this module - each separated by a blank
   line. Format with `goimports -local github.com/nversion/agent-gateway-token-helper -w <files>`.
 - Unchecked errors: in tests use `defer func() { _ = w.Close() }()`.
-- `internal/store`, `internal/lock` and `internal/browser` have per-OS files. The script
-  vets and lints with `GOOS=windows` and `GOOS=linux` too; the cgo Keychain code
-  (`keychain_darwin.go`) is only compiled on macOS.
+- `internal/store`, `internal/lock`, `internal/browser`, `internal/tray` and
+  `internal/autostart` have per-OS files. The script vets and lints with `GOOS=windows`
+  and `GOOS=linux` too; the cgo Keychain and menu bar code (`keychain_darwin.go`,
+  `tray_darwin.go`) is only compiled on macOS.
 
 ## Dependencies
 
@@ -24,6 +25,16 @@ Runtime dependencies use only the standard library and Go-team modules (`golang.
 No go-oidc or JWT libraries: ID token claims are decoded in `internal/idtoken` (see its
 package doc for why signatures aren't verified). Development tools such as staticcheck,
 and their transitive dependencies in `go.mod`, are exempt from this restriction.
+
+One exception, approved by the owner: `github.com/godbus/dbus/v5` for the Linux tray
+icon (a StatusNotifierItem on the session bus). Only `internal/tray/tray_linux.go` and
+its test may import it. It is pure Go, so Linux builds stay cgo-free and reproducible.
+No general tray library.
+
+The tray code is linked into every `agw-token` and must cost nothing until
+`proxy --tray` runs: no window, bus connection or Cocoa start-up. On macOS AppKit is
+opened with `dlopen` when the tray starts rather than linked, because linking it adds
+about 0.6 ms to every run; `tray_darwin.go` reaches its classes through `objc_getClass`.
 
 ## Tests
 
@@ -39,10 +50,15 @@ and their transitive dependencies in `go.mod`, are exempt from this restriction.
 calls it. It pins the exact Go version from the `go` line in `go.mod`, so bumping that
 line changes every release hash. Linux and Windows builds must stay byte-for-byte
 reproducible (the `reproducible` CI job builds them twice and diffs): no cgo, no VCS
-stamping, nothing time- or path-dependent in ldflags.
+stamping, nothing time- or path-dependent in ldflags. On Windows it also builds
+`agw-tokenw.exe`, the same `cmd/agw-token` with `-H windowsgui` (no console), which
+`agw-token proxy install` starts at login. There is no separate source for it and no
+special cases in the code for it. `scripts/release-lib.sh` (`variants_for`,
+`binary_name`, `short_name`) is the one place that knows its name.
 
 Never change the `UpgradeCode` in `packaging/windows/agw-token.wxs`: it is how a newer
-MSI finds and replaces an installed one.
+MSI finds and replaces an installed one. `wixl` ignores some WiX attributes; check what
+you add by inspecting the built MSI with `msiinfo export` (see `scripts/build-msi.sh`).
 
 ## Documentation
 

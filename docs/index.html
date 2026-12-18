@@ -179,8 +179,8 @@ footer { color: var(--muted); font-size: 0.85rem; margin-top: 28px; }
 <h1>Agent gateway harness setup</h1>
 <p class="lead">
 Fill in the form once and download or copy the configuration files that send Claude Desktop,
-Claude Code, Codex or any other harness through your agent gateway, with
-<code>agw-token</code> as the credential helper. Everything runs in your browser; nothing is
+Claude Code, Codex, GitHub Copilot, Gemini CLI or any other harness through your agent
+gateway, with <code>agw-token</code> as the credential helper or its local proxy. Everything runs in your browser; nothing is
 sent anywhere. The background is in the
 <a href="https://github.com/nversion/agent-gateway-token-helper#readme">project README</a>.
 </p>
@@ -309,6 +309,36 @@ sent anywhere. The background is in the
     </fieldset>
 
     <fieldset>
+        <legend>Local proxy (Copilot, Gemini CLI)</legend>
+        <label>
+            <span class="name">Proxy port</span>
+            <input type="number" id="proxy-port" value="18484" min="1" max="65535" step="1">
+            <small>The proxy listens on <code>127.0.0.1</code> at this port; the harnesses use it as their base URL.</small>
+        </label>
+        <div class="row2">
+            <label>
+                <span class="name">Copilot model</span>
+                <input type="text" id="copilot-model" value="claude-sonnet">
+                <small>The model name the gateway serves.</small>
+            </label>
+            <label>
+                <span class="name">Copilot API</span>
+                <select id="copilot-api">
+                    <option value="messages">Anthropic messages</option>
+                    <option value="chat-completions">OpenAI chat completions</option>
+                    <option value="responses">OpenAI responses</option>
+                </select>
+                <small>The format the gateway serves that model in.</small>
+            </label>
+        </div>
+        <label>
+            <span class="name">Gemini CLI model</span>
+            <input type="text" id="gemini-model" placeholder="gemini-2.5-pro">
+            <small>Optional. The model name the gateway serves; empty keeps Gemini CLI's default.</small>
+        </label>
+    </fieldset>
+
+    <fieldset>
         <legend>Claude Desktop</legend>
         <label>
             <span class="name">Windows registry hive</span>
@@ -356,6 +386,9 @@ sent anywhere. The background is in the
     Setup guides: <a href="https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/claude-desktop.md">Claude Desktop</a>,
     <a href="https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/claude-code.md">Claude Code</a>,
     <a href="https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/codex.md">Codex</a>,
+    <a href="https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/copilot.md">GitHub Copilot</a>,
+    <a href="https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/gemini-cli.md">Gemini CLI</a>,
+    <a href="https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/proxy.md">local proxy</a>,
     <a href="https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/other-harnesses.md">other harnesses</a>,
     <a href="https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/mdm.md">MDM deployment</a>,
     <a href="https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/configuration.md">configuration reference</a>.
@@ -401,6 +434,10 @@ var AGW = (function () {
             regInts: f.regInts === "string" ? "string" : "dword",
             ttl: parseInt(f.ttl, 10),
             timeout: parseInt(f.timeout, 10),
+            proxyPort: parseInt(f.proxyPort, 10),
+            copilotModel: (f.copilotModel || "").trim(),
+            copilotApi: f.copilotApi === "chat-completions" || f.copilotApi === "responses" ? f.copilotApi : "messages",
+            geminiModel: (f.geminiModel || "").trim(),
             org: (f.org || "").trim(),
             prefix: (f.prefix || "").trim().replace(/\.+$/, ""),
             binary: binary,
@@ -424,6 +461,7 @@ var AGW = (function () {
             macos: c.dir.macos + "/" + c.namedBinary,
             linux: c.dir.linux + "/" + c.namedBinary
         };
+        c.proxyURL = "http://127.0.0.1:" + c.proxyPort;
         return c;
     }
 
@@ -440,6 +478,9 @@ var AGW = (function () {
         if (!/^[A-Za-z]:\\/.test(c.path.windows)) { problems.push("The Windows install directory must be an absolute path such as C:\\Program Files\\Agent Gateway helper."); }
         if (c.path.macos.charAt(0) !== "/") { problems.push("The macOS install directory must be an absolute path such as /usr/local/bin."); }
         if (c.path.linux.charAt(0) !== "/") { problems.push("The Linux install directory must be an absolute path such as /usr/local/bin."); }
+        if (!(c.proxyPort >= 1 && c.proxyPort <= 65535) || String(c.proxyPort) !== String(c.proxyPort | 0)) { problems.push("The proxy port must be a number from 1 to 65535."); }
+        if (!c.copilotModel) { problems.push("Enter the Copilot model name."); }
+        if (/[\s\/?#]/.test(c.copilotModel + c.geminiModel)) { problems.push("Model names may not contain spaces, slashes, ? or #."); }
         if (c.provider === "custom") {
             if (!/^[A-Za-z0-9._-]+$/.test(c.profile)) { problems.push("Profile name may only contain letters, digits, dot, dash and underscore."); }
             if (!c.issuer) { problems.push("Enter the issuer URL for your OIDC provider."); }
@@ -709,6 +750,49 @@ var AGW = (function () {
         return lines.join("\n");
     }
 
+    // ----- Local proxy: GitHub Copilot and Gemini CLI -----
+
+    var PROXY_DEFAULT_PORT = 18484;
+
+    // VS Code's Custom Endpoint provider. The key cannot be in the file: VS Code resolves
+    // apiKey from its secret storage and asks for it.
+    function genCopilot(c) {
+        return JSON.stringify([{
+            name: "Agent Gateway",
+            vendor: "customendpoint",
+            apiKey: "${input:agwProxyKey}",
+            apiType: c.copilotApi,
+            models: [{
+                id: c.copilotModel,
+                name: c.copilotModel + " (gateway)",
+                url: c.proxyURL,
+                toolCalling: true,
+                vision: true,
+                maxInputTokens: 200000,
+                maxOutputTokens: 64000
+            }]
+        }], null, 2) + "\n";
+    }
+
+    var KEY_PLACEHOLDER = "REPLACE-WITH-agw-token-proxy-key";
+
+    function genGeminiEnv(c) {
+        return [
+            "# Gemini CLI through the local agw-token proxy",
+            "GOOGLE_GEMINI_BASE_URL=" + c.proxyURL,
+            "GEMINI_API_KEY=" + KEY_PLACEHOLDER,
+            ""
+        ].join("\n");
+    }
+
+    function genGeminiSettings(c) {
+        var o = { security: { auth: { selectedType: "gemini-api-key" } } };
+        if (c.geminiModel) { o.model = { name: c.geminiModel }; }
+        // Usage statistics go straight to Google, not through the base URL.
+        o.privacy = { usageStatisticsEnabled: false };
+        return JSON.stringify(o, null, 2) + "\n";
+    }
+
     // ----- Syntax highlighting -----
 
     // Ordered [pattern, class] pairs per language; the first pattern that matches at a
@@ -769,7 +853,7 @@ var AGW = (function () {
         return out + xml(text.slice(last));
     }
 
-    var LANG_FOR = { reg: "reg", mobileconfig: "xml", plist: "xml", json: "json", toml: "toml", sh: "shell", cmd: "shell" };
+    var LANG_FOR = { reg: "reg", mobileconfig: "xml", plist: "xml", json: "json", toml: "toml", sh: "shell", cmd: "shell", env: "shell" };
 
     function langOf(file) { return LANG_FOR[file.split(".").pop()] || ""; }
 
@@ -818,6 +902,22 @@ var AGW = (function () {
         var q = quoteFor(os);
         var parts = named ? [q(c.namedPath[os]), "login"] : [q(c.path[os]), "login"].concat(c.args);
         return "Sign in once from a terminal as the user who runs the harness: <code>" + xml(parts.join(" ")) + "</code>.";
+    }
+
+    // The proxy command line, with the flags that select the configuration after the command.
+    function proxyCommand(c, os, sub) {
+        var q = quoteFor(os);
+        var parts = [q(c.path[os]), "proxy"].concat(sub ? [sub] : [], c.args, ["--gateway", q(c.gateway)]);
+        if (c.proxyPort !== PROXY_DEFAULT_PORT) { parts.push("--proxy-listen", "127.0.0.1:" + c.proxyPort); }
+        return parts.join(" ");
+    }
+
+    function proxySteps(c, os) {
+        return [
+            "Start the proxy now and at every login: <code>" + xml(proxyCommand(c, os, "install")) + "</code>. It needs no administrator rights and shows an icon in the " +
+                (os === "windows" ? "system tray" : os === "macos" ? "menu bar" : "panel") + ". To run it in a terminal instead, leave out <code>install</code>. See <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/proxy.md\">Local proxy</a>.",
+            "Print the local key the harness must send: <code>" + xml(quoteFor(os)(c.path[os]) + " proxy key") + "</code>."
+        ];
     }
 
     function compact(list) { return list.filter(function (s) { return !!s; }); }
@@ -948,6 +1048,59 @@ var AGW = (function () {
             });
         });
 
+        // GitHub Copilot in VS Code, through the local proxy.
+        var VSCODE_USER = {
+            windows: "%APPDATA%\\Code\\User\\",
+            macos: "~/Library/Application Support/Code/User/",
+            linux: "~/.config/Code/User/"
+        };
+        ["windows", "macos", "linux"].forEach(function (os) {
+            out.push({
+                harness: "copilot", os: os, file: "chatLanguageModels.json", mime: "application/json",
+                dest: VSCODE_USER[os] + "chatLanguageModels.json (add the group to the array; Chat: Manage Language Models opens it)",
+                content: genCopilot(c),
+                steps: compact([
+                    installStep(c, os),
+                    configStep(c, os),
+                    loginStep(c, os)
+                ].concat(proxySteps(c, os), [
+                    "Add the group to <code>chatLanguageModels.json</code> (VS Code 1.122 or later). The key cannot go in the file: when VS Code asks for <code>agwProxyKey</code>, paste the local key. If it does not ask, add a Custom Endpoint provider through Chat: Manage Language Models, which asks for the key, and copy the <code>models</code> entry into the group it writes.",
+                    "Set <code>maxInputTokens</code>, <code>maxOutputTokens</code> and <code>vision</code> to match the model. Inline suggestions, embeddings and semantic search still go to GitHub, not through the gateway.",
+                    "Visual Studio 2026 (preview): add an OpenAI model provider with URL <code>" + xml(c.proxyURL) + "/v1</code> and the local key; the gateway must then serve OpenAI chat completions. Not yet tested; see <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/copilot.md#visual-studio\">GitHub Copilot</a>."
+                ]))
+            });
+        });
+
+        // Gemini CLI, through the local proxy: the base URL is only read from the environment.
+        ["windows", "macos", "linux"].forEach(function (os) {
+            var dir = HOME[os] + ".gemini" + (os === "windows" ? "\\" : "/");
+            out.push({
+                harness: "gemini", os: os, file: ".env", mime: "text/plain",
+                dest: dir + ".env",
+                content: genGeminiEnv(c),
+                steps: compact([
+                    installStep(c, os),
+                    configStep(c, os),
+                    loginStep(c, os)
+                ].concat(proxySteps(c, os), [
+                    "Save the file as <code>" + xml(dir) + ".env</code> and replace <code>" + KEY_PLACEHOLDER + "</code> with the local key. Gemini CLI loads it at every start; the base URL cannot be set in <code>settings.json</code>.",
+                    "Gemini CLI 0.69 or later. It calls <code>/v1beta/models/&lt;model&gt;:streamGenerateContent</code>, which the gateway must serve; see <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/gemini-cli.md\">Gemini CLI</a>."
+                ]))
+            });
+            out.push({
+                harness: "gemini", os: os, file: "settings.json", mime: "application/json",
+                dest: dir + "settings.json (merge into an existing file)",
+                content: genGeminiSettings(c),
+                steps: [
+                    "Merge the keys into your Gemini CLI settings. <code>selectedType</code> must be <code>gemini-api-key</code>; Gemini CLI refuses <code>gateway</code>.",
+                    c.geminiModel
+                        ? "<code>model.name</code> must be a model the gateway serves under that name."
+                        : "Without <code>model.name</code>, Gemini CLI asks for its own default model, which the gateway must serve under that name.",
+                    "Usage statistics are turned off because Gemini CLI sends them straight to Google. Voice input also bypasses the gateway; don't use it."
+                ]
+            });
+        });
+
         // agw-token.json: same file everywhere, location differs.
         if (needsConfigFile(c)) {
             ["windows", "macos", "linux"].forEach(function (os) {
@@ -973,6 +1126,8 @@ var AGW = (function () {
         { id: "desktop", label: "Claude Desktop", intro: "Managed settings for Claude Desktop on third-party inference. Values are strings, as Claude Desktop expects in a profile or the registry." },
         { id: "code", label: "Claude Code", intro: "Claude Code reads the gateway URL and the API key helper from its user settings; MCP servers behind the gateway use a headers helper." },
         { id: "codex", label: "Codex", intro: "Codex gets the bearer token from the command in the provider's auth table; a profile is passed with auth.args." },
+        { id: "copilot", label: "GitHub Copilot", intro: "Copilot in VS Code takes a static API key, so it goes through agw-token's local proxy, which adds the ID token. Not yet tested against a gateway." },
+        { id: "gemini", label: "Gemini CLI", intro: "Gemini CLI reads its API key once at start, so it goes through agw-token's local proxy, which adds the ID token. Not yet tested against a gateway." },
         { id: "other", label: "Other harnesses", intro: "Any harness that can run a command for its credential. The commands print the token, or HTTP headers as JSON." },
         { id: "json", label: "agw-token.json", intro: "Settings agw-token itself needs for the chosen provider. Not needed for the plain presets." }
     ];
@@ -982,7 +1137,8 @@ var AGW = (function () {
         derive: derive, validate: validate, needsConfigFile: needsConfigFile, cards: cards, xml: xml,
         highlight: highlight, langOf: langOf,
         gen: { reg: genReg, plist: genPlist, mobileconfig: genMobileconfig, linux: genLinuxManaged,
-            config: genConfigJSON, claudeCode: genClaudeCodeSettings, mcp: genMcpJSON, codex: genCodex, commands: genCommands }
+            config: genConfigJSON, claudeCode: genClaudeCodeSettings, mcp: genMcpJSON, codex: genCodex, commands: genCommands,
+            copilot: genCopilot, geminiEnv: genGeminiEnv, geminiSettings: genGeminiSettings }
     };
 })();
 
@@ -998,7 +1154,8 @@ if (typeof document !== "undefined") {
         gateway: "gateway", mcpUrl: "mcp-url", tenant: "tenant", entraClientId: "entra-client-id", hd: "hd",
         googleClientId: "google-client-id", googleClientSecret: "google-client-secret", profile: "profile", issuer: "issuer",
         clientId: "client-id", scopes: "scopes", redirectPort: "redirect-port", winDir: "win-dir", macDir: "mac-dir",
-        linuxDir: "linux-dir", hive: "hive", regInts: "reg-ints", noBetas: "no-betas", ttl: "ttl", timeout: "timeout", org: "org", prefix: "prefix"
+        linuxDir: "linux-dir", hive: "hive", regInts: "reg-ints", noBetas: "no-betas", ttl: "ttl", timeout: "timeout", org: "org", prefix: "prefix",
+        proxyPort: "proxy-port", copilotModel: "copilot-model", copilotApi: "copilot-api", geminiModel: "gemini-model"
     };
     var state = { harness: "desktop", platform: "all" };
     var contents = {};

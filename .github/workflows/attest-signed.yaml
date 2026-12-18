@@ -51,7 +51,7 @@ jobs:
                   for target in "linux amd64" "linux arm64" "windows amd64" "windows arm64"; do
                       VERSION="$TAG" scripts/build.sh $target
                   done
-                  (cd build && sha256sum agw-token-*) > "$RUNNER_TEMP/SHA256SUMS-rebuilt"
+                  (cd build && sha256sum agw-token*) > "$RUNNER_TEMP/SHA256SUMS-rebuilt"
                   cat "$RUNNER_TEMP/SHA256SUMS-rebuilt"
             # Users compare their own builds against SHA256SUMS-unsigned, so its Linux and
             # Windows lines must be exactly the rebuilt ones: none missing, extra or

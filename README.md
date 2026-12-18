@@ -13,6 +13,9 @@ others) can send to an [agentgateway](https://agentgateway.dev) instance. It wor
   non-zero.
 - The `google` and `entra` presets sign in with the public clients of the gcloud SDK and
   the Azure CLI, so you don't need to register an app with your provider to get started.
+- Harnesses that only take a static API key, such as GitHub Copilot and Gemini CLI, use
+  `agw-token proxy`: a local proxy that adds the token, with a tray icon and start at
+  login (see [Local proxy](docs/proxy.md)).
 - `agw-token-google` and `agw-token-entra` select those providers without flags.
   Profiles and environment variables supply any further settings.
 - Release binaries are signed and notarized with a `.pkg` installer on macOS and signed
@@ -35,7 +38,8 @@ for Intel or AMD x86-64. Replace `<version>` and `<arch>` below with the release
 (without `v`) and your architecture.
 
 Each archive contains `agw-token`, `agw-token-google` and `agw-token-entra` (with `.exe`
-on Windows). Download `SHA256SUMS` beside your archive and verify it before extraction
+on Windows). The Windows archive and installer also contain `agw-tokenw.exe`, the same
+program without a console window, which starts the [local proxy](docs/proxy.md) at login. Download `SHA256SUMS` beside your archive and verify it before extraction
 with the following command on macOS or Linux:
 
 ```sh
@@ -116,6 +120,10 @@ and a note on where each file goes on Windows, macOS and Linux. The guides expla
   and the Claude Desktop and Codex settings, and the download host Defender must allow.
 - [Codex](docs/codex.md): a custom model provider with command auth.
 - [Other harnesses](docs/other-harnesses.md): any command-based credential.
+- [Local proxy](docs/proxy.md): for harnesses that only take an API key and a base URL,
+  with a tray icon and start at login.
+- [GitHub Copilot](docs/copilot.md): Copilot chat in VS Code and Visual Studio, through the local proxy.
+- [Gemini CLI](docs/gemini-cli.md): through the local proxy.
 - [Agent gateway](docs/agent-gateway.md): a minimal authentication and model-routing example.
 - [Gateway deployment](docs/agent-gateway-deployment.md): Cloud Run and Kubernetes, UI access and per-person budgets.
 - [Configuration](docs/configuration.md): profiles, presets, your own client, token storage and validation.

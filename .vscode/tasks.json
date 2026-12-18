@@ -2,24 +2,42 @@
   "version": "2.0.0",
   "tasks": [
     {
-      // Background fake IdP for the "agw-token: fake IdP" launch configuration.
-      // The task counts as ready once the server logs its issuer.
+      // Background fake IdP for the "agw-token: fake IdP" launch configurations.
+      // The task counts as ready once the server logs its issuer. The echo
+      // matches beginsPattern at once: VS Code gives up on a background task
+      // that shows no sign of starting within 5 seconds, and "go run" prints
+      // nothing while it compiles.
       "label": "fake-oidc",
       "type": "shell",
-      "command": "go",
-      "args": ["run", "./cmd/fake-oidc", "--addr", "127.0.0.1:9999", "--ttl", "10m", "--rotate-refresh-tokens"],
+      "command": "echo 'fake-oidc: building'; exec go run ./cmd/fake-oidc --addr 127.0.0.1:9999 --ttl 10m --rotate-refresh-tokens",
       "options": { "cwd": "${workspaceFolder}" },
       "isBackground": true,
       "presentation": { "reveal": "silent", "panel": "dedicated" },
       "problemMatcher": {
         "owner": "fake-oidc",
-        "pattern": { "regexp": "^__never_matches__$" },
+        // Never matches: the matcher is only here for the background
+        // patterns. VS Code drops a pattern without file, line and message
+        // groups, and then treats the task as having no matcher at all.
+        "pattern": { "regexp": "^__never_matches__(.)(.)(.)$", "file": 1, "line": 2, "message": 3 },
         "background": {
           "activeBegin": true,
-          "beginsPattern": "^__never_matches__$",
+          "beginsPattern": "^fake-oidc: building",
           "endsPattern": "issuer: http://"
         }
       }
+    },
+    {
+      // Sends requests through "agw-token proxy: fake IdP" the ways harnesses do:
+      // Anthropic (x-api-key), OpenAI (Bearer), Gemini streaming (x-goog-api-key),
+      // then one without the key (401) and the status page.
+      "label": "proxy: test requests",
+      "type": "shell",
+      "command": "set -e; key=$(go run ./cmd/agw-token proxy key); u=http://127.0.0.1:18484; set -x; curl -sS -H \"x-api-key: $key\" -d '{}' $u/v1/messages; curl -sS -H \"Authorization: Bearer $key\" -d '{}' $u/v1/chat/completions; curl -sSN -H \"x-goog-api-key: $key\" \"$u/v1beta/models/gemini:streamGenerateContent?alt=sse\"; curl -sS -w ' %{http_code}\\n' $u/v1/messages; curl -sS -H \"x-api-key: $key\" $u/.agw/status",
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": { "AGW_HOME": "${workspaceFolder}/build/dev/fake" }
+      },
+      "problemMatcher": []
     }
   ]
 }

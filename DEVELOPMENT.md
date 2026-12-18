@@ -15,8 +15,12 @@ On macOS, build with cgo enabled (the default for native builds) so the Keychain
 used. A `CGO_ENABLED=0` build falls back to a file store.
 
 `scripts/build.sh <goos> <goarch>` builds the three release variants for a platform the
-way CI does: `agw-token`, `agw-token-google` and `agw-token-entra`, into `build/`. It is
-the only place build flags live. It pins the exact Go version from the `go` line in
+way CI does: `agw-token`, `agw-token-google` and `agw-token-entra`, into `build/`. For
+Windows it also builds `agw-tokenw.exe`: the plain `agw-token` for the GUI subsystem
+(`-H windowsgui`), which has no console window. `agw-token proxy install` registers it to
+start the proxy at login, since a console program started at login always gets a console
+window. It behaves exactly like `agw-token.exe`, but anything it prints is lost, so the
+proxy also writes its log file. The script is the only place build flags live. It pins the exact Go version from the `go` line in
 `go.mod`, so bumping that line changes every release hash.
 
 ```sh
@@ -26,13 +30,23 @@ scripts/build.sh windows amd64
 
 Linux and Windows builds must stay byte-for-byte reproducible: no cgo, no VCS stamping,
 nothing time- or path-dependent in ldflags. CI's `reproducible` job builds them twice and
-diffs. macOS needs cgo and is not reproducible.
+diffs. macOS needs cgo, for the Keychain and the menu bar icon, and is not reproducible.
+
+The tray icon (`internal/tray`) needs no extra build steps. Windows uses the Win32 API
+through `golang.org/x/sys/windows`, Linux talks D-Bus through godbus, and macOS uses
+Cocoa through cgo, loading AppKit only when the tray starts. The icons are drawn in Go
+at the size each system asks for, so there are no image files, resource compiler or
+`.syso` file. A `CGO_ENABLED=0` macOS build runs the proxy without an icon.
 
 `scripts/build-msi.sh` builds the Windows Installer packages with `wixl` from msitools
 (`brew install msitools`). The layout, install directory
 `C:\Program Files\Agent Gateway helper` and the system `PATH` entry, is in
 `packaging/windows/agw-token.wxs`. Never change its `UpgradeCode`: it is how a newer MSI
-finds and replaces an installed one.
+finds and replaces an installed one. `agw-tokenw.exe` is its own component. The public
+property `AGW_PROXY_AUTOSTART=1` installs a machine-wide Run value for it (see
+[Deploying with an MDM](docs/mdm.md#starting-the-proxy-at-login)). `wixl` ignores
+`Secure="yes"` and `Permanent="no"`, so the script patches both after building, and
+checks the component condition and the secure property list with `msiinfo`.
 
 ## Testing and linting
 
@@ -64,7 +78,20 @@ AGW_TEST_NATIVE_STORE=1 go test ./internal/store   # real Keychain/DPAPI/Secret 
 
 The native store test is opt-in because it touches your own secret store.
 `scripts/linting.sh` also vets and lints with `GOOS=windows` and `GOOS=linux`, since
-`internal/store`, `internal/lock` and `internal/browser` have per-OS files.
+`internal/store`, `internal/lock`, `internal/browser`, `internal/tray` and
+`internal/autostart` have per-OS files.
+
+The Linux tray test runs a private `dbus-daemon`, plays the panel's
+StatusNotifierWatcher and drives the menu over D-Bus. It is skipped where `dbus-daemon`
+is missing, such as on macOS. To run it from a Mac:
+
+```sh
+docker run --rm -v "$PWD":/src -w /src -e GOTOOLCHAIN=auto golang:1.27 \
+  bash -c 'apt-get update -qq && apt-get install -y -qq dbus && go test -race ./internal/tray ./internal/autostart'
+```
+
+`scripts/proxy-smoke.sh <binary>` starts a built `agw-token proxy` and checks that it
+answers on `/.agw/status`; CI runs it on Linux, macOS and Windows.
 
 The setup generator at `docs/index.html` is checked by `scripts/check-generator.mjs`
 (Node, no packages), which `scripts/linting.sh` runs when `node` is installed. It
@@ -87,6 +114,55 @@ go run ./cmd/fake-oidc --addr 127.0.0.1:9999 &
 AGW_HOME=$(mktemp -d) go run ./cmd/agw-token --issuer http://127.0.0.1:9999 --client-id agw-test-client
 ```
 
+## Tray and start at login: manual checklist
+
+The tray and the login entries cannot run in CI. Run this list on Windows, macOS and a
+Linux desktop before a release that changes `internal/tray`, `internal/autostart` or
+`cmd/agw-token/proxy.go`. On Linux cover KDE Plasma, GNOME with the AppIndicator
+extension, and GNOME without it. Use a test gateway, or `cmd/fake-oidc` and any HTTPS
+or loopback upstream, and record the result and anything left untested in the pull
+request.
+
+1. **Install.** `agw-token proxy install --gateway <url>` (plus `--profile` if needed)
+   prints the entry and the URL. The icon appears within a few seconds, in the
+   "sign-in required" state.
+2. **Sign-in triggered by a request.** Send a request through the proxy with the key from
+   `agw-token proxy key`. The browser opens once; the icon shows signing in, then signed
+   in; the status line names the account. A request that waited past
+   `proxy-login-wait` got a 401 saying a browser window was opened, and the next one
+   succeeds.
+3. **Cooldown.** Close the sign-in tab without signing in. After `login-timeout`, requests
+   get a 401 at once and no new window opens. **Sign in** in the menu opens one anyway.
+4. **Sign out, sign in from the menu.** **Sign out** turns the icon to sign-in required
+   and greys out the menu entry. **Sign in** opens the browser and the icon returns to
+   signed in.
+5. **Show decoded token, Open log.** **Show decoded token** is greyed out when signed
+   out; signed in, it shows header and claims in a dialog in front of other windows
+   (macOS alert with the hub icon, Windows message box, `zenity`/`kdialog` on Linux).
+   On Linux without either, it opens `decoded-token.json` from the state directory
+   (mode 0600), which **Sign out** and **Quit** delete. **Open log** opens `proxy.log` in the default viewer. It shows requests, without
+   tokens, the key or query strings.
+6. **Gateway unreachable.** Point `gateway` at a closed port (or take the network down)
+   and send a request: 502, error icon, "Gateway unreachable". It recovers with the next
+   good response.
+7. **Port already taken.** Stop the proxy, occupy the port (`nc -l 127.0.0.1 18484`),
+   start `agw-token proxy --tray`: error icon, "Port 18484 is in use"; **Quit** exits.
+   With a second proxy running instead, the new one exits quietly (see `proxy.log`).
+8. **Log out and in again; reboot.** The proxy starts with the session and the icon
+   appears. Only one proxy runs.
+9. **Sleep and resume.** After an hour asleep, the first request refreshes the token
+   without a browser window.
+10. **Windows: restart Explorer** (Task Manager > Windows Explorer > Restart). The icon
+    comes back. The menu closes when clicking elsewhere.
+11. **macOS:** no Dock icon; the icon follows light and dark menu bars. **Linux, GNOME
+    without the extension:** no icon; the log says the proxy runs without one, and
+    requests still work.
+12. **Quit** exits the proxy and it stays stopped (launchd does not restart it).
+    `agw-token proxy uninstall` removes the entry and stops a running proxy;
+    `agw-token proxy install` again replaces the entry and restarts the proxy.
+13. **No gateway configured.** `agw-token proxy --tray` with no `gateway` anywhere exits
+    0 at once and shows nothing.
+
 ## CI
 
 The Build workflow (`.github/workflows/build.yaml`) runs on pushes to `main`, pushes of
@@ -95,11 +171,11 @@ The Build workflow (`.github/workflows/build.yaml`) runs on pushes to `main`, pu
 | Job | What it does |
 |---|---|
 | `lint`, `test` | `scripts/linting.sh` and the unit and integration tests |
-| `build` | `scripts/build.sh` for every platform; attests tag-build binaries on a public repository |
-| `reproducible` | builds Linux and Windows twice and diffs the results |
+| `build` | `scripts/build.sh` for every platform, plus the proxy smoke test where the runner can execute the binary; attests tag-build binaries on a public repository |
+| `reproducible` | builds Linux and Windows, including `agw-tokenw.exe`, twice and diffs the results |
 | `msi` | builds the unsigned `.msi` packages |
-| `msi-install` | installs and uninstalls one `.msi` on Windows |
-| `pkg` | builds the unsigned `.pkg` packages, installs and uninstalls one on macOS |
+| `msi-install` | installs one `.msi` on Windows, runs the proxy smoke test, uninstalls it, then installs it again with `AGW_PROXY_AUTOSTART=1` and checks the machine-wide Run value |
+| `pkg` | builds the unsigned `.pkg` packages, installs one on macOS, runs the proxy smoke test and uninstalls it |
 
 The "Attest signed release" workflow (`.github/workflows/attest-signed.yaml`) is run by
 `scripts/release-upload.sh`. It rebuilds Linux and Windows from the tag, checks the
@@ -185,7 +261,8 @@ Windows ones with the vendored `tools/jsign-*.jar` through Azure Artifact Signin
 the `.msi` installers from the signed executables and signs those too. Everything lands
 in `dist/v1.2.3/release`, with `SHA256SUMS` of the signed files and `SHA256SUMS-unsigned`
 of the binaries as CI built them. It checks with `cmd/verify-build` that signing only
-added a signature to the Windows binaries.
+added a signature to the Windows binaries. On Windows that includes `agw-tokenw.exe`,
+which goes into the `.zip` and the `.msi` next to the others.
 
 ```sh
 az login

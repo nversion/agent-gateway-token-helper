@@ -100,7 +100,9 @@ Two points decide most cases:
 
 A *harness* is the AI assistant application the employee works in: Claude Desktop,
 Claude Code, Codex (each as a desktop app, terminal tool or IDE extension) or any other
-tool that can run a command to obtain its credential.
+tool that can run a command to obtain its credential. Harnesses that only accept a
+static API key, such as GitHub Copilot chat and Gemini CLI, reach the gateway through
+the `agw-token` local proxy instead (see [How it works](#how-it-works)).
 Harnesses differ in features, but in this setup they all behave the same way: they send
 prompts to the gateway and get their credential from `agw-token`. The rest of this
 document says "harness" for any of them.
@@ -128,7 +130,8 @@ document says "harness" for any of them.
 | Component | Runs on | Role |
 |---|---|---|
 | Harness (Claude Desktop, Claude Code, Codex, ...) | Employee laptop | The AI assistant application. Sends prompts, including file contents and tool output, to the gateway. |
-| `agw-token` (this repository, MIT) | Employee laptop, installed by MDM | Obtains, stores and refreshes the employee's ID token. Open source; runtime dependencies are the Go standard library and `golang.org/x` only. |
+| `agw-token` (this repository, MIT) | Employee laptop, installed by MDM | Obtains, stores and refreshes the employee's ID token. Open source; runtime dependencies are the Go standard library and `golang.org/x`, plus `godbus` for the Linux tray icon. |
+| `agw-token` local proxy (same program) | Employee laptop, optional, started at login per user | For harnesses that only accept a static API key: listens on `127.0.0.1`, replaces a local key with the employee's ID token and forwards each request to the gateway unchanged. |
 | Identity provider | Entra ID or Google Workspace | Authenticates the employee with the organization's normal MFA and Conditional Access policies. |
 | agentgateway (open source, Apache 2.0) | Cloud Run or Kubernetes, organization's cloud | Verifies tokens, authorizes, budgets, logs, routes to models. See [agentgateway assessment](#agentgateway-assessment). |
 | PostgreSQL | Same region as the gateway | Request log and budget counters. |
@@ -145,7 +148,13 @@ document says "harness" for any of them.
    again. `agw-token` prints the stored token while it is valid (no network access), or
    refreshes it silently. The browser only reopens if the refresh fails, for example
    because the account was disabled.
-3. **At the gateway.** Signature checked against the provider's published keys, then
+3. **Harnesses with a static API key.** GitHub Copilot chat and Gemini CLI cannot run a
+   command for their credential. For them `agw-token proxy` runs on the laptop, on the
+   loopback address only, and the harness is configured with its URL and a random
+   per-user local key. The proxy checks the key, replaces it with the ID token, and
+   forwards the request to the gateway over HTTPS, opening the browser when a sign-in is
+   needed. It applies no policy of its own: the gateway checks every request as below.
+4. **At the gateway.** Signature checked against the provider's published keys, then
    issuer, audience and expiry; then organization membership (Entra tenant ID, or
    Google hosted domain with `email_verified`); then the user roster; then the budget.
    The request is logged and forwarded with the gateway's own cloud identity.
@@ -170,6 +179,22 @@ gateway.
   Secret Service on Linux (0600 file where no keyring exists). No cloud or AI vendor
   keys exist on laptops. The helper contacts only the identity provider, sends no
   telemetry, and never prints a token in status output.
+- **The local proxy**, when used, holds the current ID token in memory and keeps two
+  files in the user's own state directory: the local key (owner-only permissions) and a
+  log capped at 2 MB of method, path, status and duration per request. It stores no
+  request or response content, headers, query strings or tokens. The menu can show the
+  token's claims in a dialog; only on Linux without a dialog tool are they written,
+  without the signature and so not usable as a credential, to an owner-only file there
+  until sign-out or quit. The local key is not
+  a gateway credential and is useless on another machine; it stops other users of a
+  shared computer from using the proxy as the signed-in employee. The proxy refuses
+  requests from web pages (by `Origin` and `Host`), so a website cannot reach the
+  gateway through it. It contacts only the identity provider and the configured gateway.
+- **What the gateway does not see.** A harness can send some traffic to its vendor
+  directly. GitHub Copilot's inline code completions, embeddings and code search go to
+  GitHub even when chat uses the gateway, and Gemini CLI sends usage statistics to Google
+  unless they are turned off. Configure or restrict those in the harness, as the
+  [Copilot](docs/copilot.md) and [Gemini CLI](docs/gemini-cli.md) guides describe.
 - **Shared public clients.** For a quick start the helper can use the Azure CLI or
   gcloud public client, so anyone with those CLIs can get a token with the same
   audience. The gateway's tenant/domain pin and roster are therefore mandatory. For
@@ -265,7 +290,7 @@ or the vendor's updater owns the installed version. Status at the time of writin
 | Codex app (part of the ChatGPT desktop app) | Built-in updater checks and installs on its own, downloading from `persistent.oaistatic.com`. On Windows the Microsoft Store or Intune can update it as well. | Managed configuration `in_app_updates = false` under `[features]` in `requirements.toml` (`/etc/codex/requirements.toml`, `%ProgramData%\OpenAI\Codex\requirements.toml`, or the `com.openai.codex` macOS profile) turns the updater off. OpenAI offers no version pinning, so MDM or the Store then owns the version. |
 | Claude Code VS Code extension | Bundles its own copy of Claude Code; the extension version is the Claude Code version. Updated by VS Code's extension auto-update from the Marketplace. | Reads the same `~/.claude/settings.json` and managed settings as the CLI, so the gateway and helper configuration applies unchanged. Version and updates are governed by VS Code's own policies, below. |
 | Codex VS Code extension | Updated by VS Code's extension auto-update from the Marketplace. | Shares the configuration layers of the CLI (`config.toml`, `requirements.toml`), so the same managed configuration applies. Governed by VS Code's policies, below. |
-| `agw-token` | Never updates itself and contacts nothing but the identity provider. | MDM pushes the signed `.msi` or `.pkg`; see Supply chain above. |
+| `agw-token` | Never updates itself and contacts nothing but the identity provider (and, as a local proxy, the gateway). | MDM pushes the signed `.msi` or `.pkg`; see Supply chain above. |
 
 The managed settings that carry the gateway and helper configuration reach every
 surface of a harness. Claude Code reads them from `managed-settings.json` in a system
@@ -293,6 +318,7 @@ in the patch process.
 | Any Azure CLI or gcloud user could reach the gateway | Tenant/domain pin and roster on the gateway; own client for production. |
 | Refresh token stolen from a laptop | OS secret store, MDM-managed encrypted disks, identity-provider session policies; disable the account to cut refresh. Same exposure as any other OIDC session on the laptop. |
 | Employee calls the gateway outside the harness (e.g. `curl`) | By design; roster, budget and logging apply regardless of client. |
+| Another process on the laptop uses the local proxy | It needs the per-user local key, readable only by the employee's account; a process running as the employee could equally run `agw-token` itself. Web pages are refused. |
 | Sensitive data in prompts | Reaches only the organization's gateway and cloud provider; set usage guidance and decide on body logging. |
 | Vulnerability in agentgateway exploited before it is patched | Its cloud identity is limited to model inference; budgets and logging make abuse visible; monthly upgrades as above. |
 | Gateway outage | Stateless instances share the database; run more than one. Affects only the harnesses. |
