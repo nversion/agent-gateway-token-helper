@@ -64,7 +64,9 @@ you add by inspecting the built MSI with `msiinfo export` (see `scripts/build-ms
 
 `README.md` is a short intro; link to other files with relative paths. Harness setup lives in `docs/` (one file
 per harness), configuration reference in `docs/configuration.md`, and building, CI,
-verification, releasing and signing in `DEVELOPMENT.md`. The agentgateway assessment in
+verification, releasing and signing in `DEVELOPMENT.md`. `EDITOR_SETUP.md` holds the
+VS Code settings, tasks and launch configurations as examples to copy; `.vscode/` itself
+is ignored. The agentgateway assessment in
 `COMPLIANCE.md` states dated facts (advisory counts, fixed version); recheck them when
 editing it.
 

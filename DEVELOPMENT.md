@@ -3,6 +3,9 @@
 This covers building, testing, verifying and releasing `agw-token`. For using it, see
 the [README](README.md).
 
+For a VS Code setup (settings, tasks and debug configurations) to copy, see
+[EDITOR_SETUP.md](EDITOR_SETUP.md).
+
 ## Building
 
 Build and install from source:
