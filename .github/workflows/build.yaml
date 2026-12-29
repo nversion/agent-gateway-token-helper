@@ -92,9 +92,10 @@ jobs:
               env:
                   VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
               run: scripts/build.sh ${{ matrix.goos }} ${{ matrix.goarch }}
-            # The binaries the runner can execute: the proxy starts and answers.
+            # The Linux binary the runner can execute: the proxy starts and answers. The
+            # pkg and msi-install jobs run it on macOS and Windows after installing.
             - name: Proxy smoke test
-              if: (matrix.goos == 'linux' && matrix.goarch == 'amd64') || (matrix.goos == 'darwin' && matrix.goarch == 'arm64')
+              if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
               shell: bash
               run: scripts/proxy-smoke.sh build/agw-token-${{ matrix.goos }}-${{ matrix.goarch }}
             # Attestations on a private repository need a paid GitHub plan.
