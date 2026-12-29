@@ -338,6 +338,40 @@ Preferences **Files** item under **User Configuration** that copies it from a sh
 
 Codex reads the managed layer at startup, so users restart it after a change.
 
+## Deploying the Antigravity settings
+
+Antigravity's CLI and editor extensions read the gateway from a machine-wide
+`admin_settings.json`, which users cannot override and which may name `agw-token` as
+the key helper. The [Antigravity guide](antigravity.md#deploying-to-every-user) shows
+the file; Google's
+[Configure an enterprise gateway for Antigravity](https://docs.cloud.google.com/gemini/enterprise/docs/ai-developer-tools/deploy-enterprise-gateway)
+page documents it, without the helper.
+
+The file switches every Antigravity product on the device from Google sign-in to the
+gateway. The desktop app runs no key helper, so with this file it calls the gateway
+without a credential and stops working (seen with version 2.43.1). Leave the file off
+devices where the desktop app must keep working.
+
+**macOS:** place the file at
+`/Library/Application Support/Antigravity/admin_settings.json`, owned by root and
+world-readable, with the helper's full path (`/usr/local/bin/agw-token`). Deploy it
+with a Jamf policy script or an Intune shell script under **Devices > macOS > Scripts**.
+Tested with Antigravity CLI 1.6.5 and the VS Code extension 1.14.0.
+
+**Linux:** the same file at `/etc/antigravity/admin_settings.json`, with your
+configuration management. Not tested.
+
+**Windows:** Antigravity CLI 1.6.5 ignores the key helper in
+`%ProgramData%\Antigravity\admin_settings.json`, so set two machine environment
+variables instead: `AGY_LLM_GATEWAY_URL` with the gateway's URL and
+`AGY_LLM_GATEWAY_API_KEY_HELPER` with the quoted full path of `agw-token.exe`. Use Group
+Policy Preferences under **Computer Configuration > Preferences > Windows Settings >
+Environment**, or an Intune PowerShell script in the system context that calls
+`[Environment]::SetEnvironmentVariable(name, value, "Machine")`. Users sign out and in
+again before apps see them. Not tested.
+
+Antigravity reads these settings at startup, so users restart it after a change.
+
 ## Checking a device
 
 On the device, confirm the helper and its configuration first:

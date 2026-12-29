@@ -192,9 +192,11 @@ gateway.
   gateway through it. It contacts only the identity provider and the configured gateway.
 - **What the gateway does not see.** A harness can send some traffic to its vendor
   directly. GitHub Copilot's inline code completions, embeddings and code search go to
-  GitHub even when chat uses the gateway, and Gemini CLI sends usage statistics to Google
-  unless they are turned off. Configure or restrict those in the harness, as the
-  [Copilot](docs/copilot.md) and [Gemini CLI](docs/gemini-cli.md) guides describe.
+  GitHub even when chat uses the gateway, Gemini CLI sends usage statistics to Google
+  unless they are turned off, and Antigravity gets its updates from Google and fetches
+  web pages from the user's machine. Configure or restrict those in the harness, as the
+  [Copilot](docs/copilot.md), [Gemini CLI](docs/gemini-cli.md) and
+  [Antigravity](docs/antigravity.md) guides describe.
 - **Shared public clients.** For a quick start the helper can use the Azure CLI or
   gcloud public client, so anyone with those CLIs can get a token with the same
   audience. The gateway's tenant/domain pin and roster are therefore mandatory. For

@@ -124,6 +124,7 @@ and a note on where each file goes on Windows, macOS and Linux. The guides expla
   with a tray icon and start at login.
 - [GitHub Copilot](docs/copilot.md): Copilot chat in VS Code and Visual Studio, through the local proxy.
 - [Gemini CLI](docs/gemini-cli.md): through the local proxy.
+- [Antigravity](docs/antigravity.md): the CLI and editor extensions in gateway mode, with `agw-token` as the key helper. Gemini Code Assist [is not supported](docs/other-harnesses.md#google-tools-without-a-custom-endpoint).
 - [Agent gateway](docs/agent-gateway.md): a minimal authentication and model-routing example.
 - [Gateway deployment](docs/agent-gateway-deployment.md): Cloud Run and Kubernetes, UI access and per-person budgets.
 - [Configuration](docs/configuration.md): profiles, presets, your own client, token storage and validation.

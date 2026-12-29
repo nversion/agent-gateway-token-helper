@@ -9,7 +9,8 @@ to the gateway with a fresh ID token in place of the API key.
 The proxy uses the same configuration and the same stored sign-in as `agw-token`
 itself. A token the proxy obtained is the one `agw-token` prints, and the reverse.
 
-Harness setup: [GitHub Copilot](copilot.md), [Gemini CLI](gemini-cli.md).
+Harness setup: [GitHub Copilot](copilot.md), [Gemini CLI](gemini-cli.md). [Antigravity](antigravity.md)
+needs the proxy only when it cannot be given environment variables.
 
 ## Running it
 

@@ -40,7 +40,7 @@ const configs = {
     entraClient: { ...base, tenant: "contoso.onmicrosoft.com", entraClientId: "00001111-AAAA-2222-bbbb-3333cccc4444" },
     googleClient: { ...base, provider: "google", googleClientId: "123456789012-abc.apps.googleusercontent.com", googleClientSecret: "GOCSPX-not-a-secret" },
     custom: { ...base, provider: "custom", issuer: "https://idp.example.com/realms/main", clientId: "agent-gateway", redirectPort: "8400+",
-        proxyPort: "19000", copilotApi: "chat-completions", geminiModel: "gemini-2.5-pro" }
+        proxyPort: "19000", copilotApi: "chat-completions", geminiModel: "gemini-4-hydrogen" }
 };
 const uuids = { profile: "11111111-2222-4333-8444-555555555555", payload: "66666666-7777-4888-9999-AAAAAAAAAAAA" };
 const plutil = spawnSync("plutil", ["-help"]).status !== null;
@@ -111,6 +111,17 @@ for (const [name, form] of Object.entries(configs)) {
                     expect((o.model && o.model.name) === (c.geminiModel || undefined), id + ": model name");
                     expect(o.privacy.usageStatisticsEnabled === false, id + ": usage statistics");
                 }
+                if (k.file === "admin_settings.json") {
+                    // Machine-wide: the gateway itself and agw-token as the helper, never a key.
+                    expect(k.os !== "windows", id + ": the CLI ignores the helper in this file on Windows");
+                    expect(o.gateway.enabled === true && o.gateway.url === c.gateway, id + ": gateway");
+                    expect(o.gateway.apiKeyHelper === [c.path[k.os], ...c.args].join(" ") && !("apiKey" in o.gateway), id + ": helper with full path, no key");
+                } else if (k.harness === "antigravity") {
+                    // The file-based setup goes through the proxy; the key is a placeholder.
+                    expect(o.gateway.enabled === true && o.gateway.url === "http://127.0.0.1:" + c.proxyPort, id + ": gateway is the proxy");
+                    expect(typeof o.gateway.apiKey === "string" && !o.gateway.apiKey.startsWith("agw-local-") && !("apiKeyHelper" in o.gateway), id + ": placeholder key, no helper");
+                    expect(!("models" in o), id + ": the gateway decides the models");
+                }
                 if (k.file === "settings.json" && k.harness !== "gemini") {
                     expect(o.env.CLAUDE_CODE_API_KEY_HELPER_TTL_MS === String(c.ttl * 1000), id + ": TTL ms");
                     expect(o.env.ANTHROPIC_BASE_URL === c.gateway && o.apiKeyHelper === [c.binary, ...c.args].join(" "), id + ": gateway and helper");
@@ -161,7 +172,23 @@ for (const [name, form] of Object.entries(configs)) {
                 expect(k.content.includes("\nGOOGLE_GEMINI_BASE_URL=http://127.0.0.1:" + c.proxyPort + "\n"), id + ": base URL");
                 expect(/\nGEMINI_API_KEY=\S+\n/.test(k.content), id + ": key line");
                 break;
+            case "ps1":
             case "sh":
+                if (k.harness === "antigravity") {
+                    // Gateway mode: the gateway itself, agw-token as the helper, never a key.
+                    const args = c.args.length ? " " + c.args.join(" ") : "";
+                    expect(k.snippet === true, id + ": the variables are a snippet");
+                    if (k.os === "windows") {
+                        expect(k.content.includes('SetEnvironmentVariable("AGY_LLM_GATEWAY_URL", "' + c.gateway + '", "User")\n'), id + ": gateway URL");
+                        expect(k.content.includes('SetEnvironmentVariable("AGY_LLM_GATEWAY_API_KEY_HELPER", "`"C:\\Program Files\\Agent Gateway helper\\' + c.binary + '.exe`"' + args + '", "User")\n'), id + ": helper command");
+                    } else {
+                        expect(k.content.includes("\nexport AGY_LLM_GATEWAY_URL=" + c.gateway + "\n"), id + ": gateway URL");
+                        expect(k.content.includes("\nexport AGY_LLM_GATEWAY_API_KEY_HELPER=" + (args ? "'" + c.path[k.os] + args + "'" : c.path[k.os]) + "\n"), id + ": helper command");
+                    }
+                    expect(!/API_KEY=|agw-local-|GATEWAY_MODELS/.test(k.content), id + ": no key and no model list in the snippet");
+                    break;
+                }
+            // falls through
             case "cmd":
                 expect(k.snippet === true, id + ": commands are a snippet");
                 // Paths with spaces are quoted; plain Unix paths are left as they are.
@@ -174,13 +201,13 @@ for (const [name, form] of Object.entries(configs)) {
         }
     }
     const harnesses = new Set(cards.map((k) => k.harness));
-    for (const h of ["desktop", "code", "codex", "copilot", "gemini", "other"]) { expect(harnesses.has(h), name + ": no cards for " + h); }
+    for (const h of ["desktop", "code", "codex", "copilot", "gemini", "antigravity", "other"]) { expect(harnesses.has(h), name + ": no cards for " + h); }
     expect(harnesses.has("json") === AGW.needsConfigFile(c), name + ": agw-token.json presence");
     const winDesktop = cards.filter((k) => k.harness === "desktop" && k.os === "windows").map((k) => k.file).join();
     expect(winDesktop === (c.hive === "none" ? "settings.json" : "claude-gateway.reg"), name + ": Windows file for Claude Desktop, got " + winDesktop);
     for (const os of ["windows", "macos", "linux"]) { expect(cards.some((k) => k.harness === "desktop" && k.os === os), name + ": no Claude Desktop file for " + os); }
     // The proxy steps start it with the gateway and the flags that select the configuration.
-    for (const k of cards.filter((k) => k.harness === "copilot" || (k.harness === "gemini" && k.file === ".env"))) {
+    for (const k of cards.filter((k) => k.harness === "copilot" || (k.harness === "gemini" && k.file === ".env") || (k.harness === "antigravity" && k.file === "config.json"))) {
         const install = k.steps.find((s) => s.includes(" proxy install"));
         expect(install && install.includes(" proxy install" + (c.args.length ? " " + c.args.join(" ") : "") + " --gateway " + c.gateway), name + "/" + k.harness + "/" + k.os + ": proxy install step " + install);
         expect(install && install.includes("--proxy-listen") === (c.proxyPort !== 18484), name + "/" + k.harness + "/" + k.os + ": --proxy-listen only for another port");
