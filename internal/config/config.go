@@ -48,6 +48,7 @@ var Keys = []string{
 	"login-timeout",
 	"store",
 	"output",
+	"harness",
 	"gateway",
 	"proxy-listen",
 	"proxy-login-wait",
@@ -79,6 +80,9 @@ type Config struct {
 	LoginTimeout time.Duration
 	Store        string
 	Output       string
+	// Harness names the program that runs this one, for the sign-in page: a
+	// known id or free text, unchecked. It is only a label.
+	Harness string
 	// Gateway is the base URL "agw-token proxy" forwards to; empty if unset.
 	Gateway string
 	// ProxyListen is the loopback host:port the proxy listens on.
@@ -359,6 +363,7 @@ func parse(v map[string]string, params map[string]string) (*Config, error) {
 		CallbackPath: v["callback-path"],
 		Store:        v["store"],
 		Output:       v["output"],
+		Harness:      v["harness"],
 	}
 
 	c.Issuer = strings.TrimRight(v["issuer"], "/")

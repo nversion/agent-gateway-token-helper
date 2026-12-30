@@ -155,6 +155,8 @@ func TestHelperCommand(t *testing.T) {
 	}
 	check(map[string]string{"provider": "entra", "gateway": "https://gw.example"}, named)
 	check(map[string]string{"provider": "entra", "tenant": "t.example", "no-browser": "true"}, named, "--no-browser=true", "--tenant", "t.example")
+	// Each harness gets its own marker instead.
+	check(map[string]string{"provider": "entra", "harness": "x"}, named)
 	// There is no agw-token-google here.
 	check(map[string]string{"provider": "google"}, exe, "--provider", "google")
 

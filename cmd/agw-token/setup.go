@@ -88,8 +88,8 @@ func setup(ctx context.Context, args []string, stdout, stderr io.Writer, src con
 	geminiModel := fl.String("gemini-model", "", "model for Gemini CLI, as the gateway names it (default: leave its setting alone)")
 	fl.String("profile", "", "profile in agw-token.json (default \"default\")")
 	for _, k := range config.Keys {
-		// Harnesses need the raw token.
-		if k != "output" {
+		// Harnesses need the raw token, and each gets its own marker.
+		if k != "output" && k != "harness" {
 			addConfigFlag(fl, k, src)
 		}
 	}
@@ -366,7 +366,7 @@ func setupOptions(src config.Sources, cfg *config.Config, system bool, ttl, time
 // configuration cfg, which src resolved to.
 func helperCommand(src config.Sources, cfg *config.Config, exe string) (string, []string) {
 	flags := maps.Clone(src.Flags)
-	for _, k := range proxyOnly {
+	for _, k := range append([]string{"harness"}, proxyOnly...) {
 		delete(flags, k)
 	}
 	// Prefer agw-token-entra to agw-token --provider entra: some harnesses

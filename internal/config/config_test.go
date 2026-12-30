@@ -517,6 +517,43 @@ func TestKeyChangesWithConfig(t *testing.T) {
 	}
 }
 
+func TestHarness(t *testing.T) {
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, FileName), `{"profiles": {
+		"default": {"provider": "entra"},
+		"named": {"provider": "entra", "harness": "from profile"}
+	}}`)
+	for _, tt := range []struct {
+		name       string
+		flags, env map[string]string
+		want       string
+	}{
+		{"unset", nil, nil, ""},
+		{"profile", map[string]string{"profile": "named"}, nil, "from profile"},
+		{"environment", map[string]string{"profile": "named"}, map[string]string{"AGW_HARNESS": "codex"}, "codex"},
+		{"flag", map[string]string{"harness": "claude-code"}, map[string]string{"AGW_HARNESS": "codex"}, "claude-code"},
+		// A label must not make a token request fail.
+		{"odd text", map[string]string{"harness": "\x00 <b>\n"}, nil, "\x00 <b>\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := load(t, home, tt.flags, tt.env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Harness != tt.want {
+				t.Errorf("harness = %q, want %q", c.Harness, tt.want)
+			}
+			plain, err := load(t, home, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Key() != plain.Key() {
+				t.Error("harness changes the key")
+			}
+		})
+	}
+}
+
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
