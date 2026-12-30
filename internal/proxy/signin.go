@@ -20,6 +20,9 @@ type flight struct {
 	cancel context.CancelFunc
 	// explicit sign-ins (tray menu) are not held back by the cooldown.
 	explicit bool
+	// who is the harness whose request started this flight; nil for an
+	// explicit sign-in. Requests that join later do not change it.
+	who callerFunc
 
 	// Guarded by Proxy.mu.
 	browserOpened bool
@@ -34,8 +37,8 @@ type flight struct {
 }
 
 // token returns an ID token for a request, waiting up to LoginWait for a
-// sign-in.
-func (p *Proxy) token(ctx context.Context) (*store.Entry, error) {
+// sign-in. who names the harness if this request starts the sign-in.
+func (p *Proxy) token(ctx context.Context, who callerFunc) (*store.Entry, error) {
 	timer := time.NewTimer(p.opts.LoginWait)
 	defer timer.Stop()
 	for {
@@ -46,7 +49,7 @@ func (p *Proxy) token(ctx context.Context) (*store.Entry, error) {
 		}
 		f := p.flight
 		if f == nil {
-			f = p.start(false)
+			f = p.start(who)
 		}
 		p.mu.Unlock()
 
@@ -101,10 +104,12 @@ func (p *Proxy) describe(f *flight) error {
 	return fmt.Errorf("sign-in required: %v", f.err)
 }
 
-// start begins a token fetch. Callers hold p.mu.
-func (p *Proxy) start(explicit bool) *flight {
+// start begins a token fetch: for the harness who, or an explicit sign-in if
+// who is nil. Callers hold p.mu.
+func (p *Proxy) start(who callerFunc) *flight {
+	explicit := who == nil
 	ctx, cancel := context.WithCancel(p.ctx)
-	f := &flight{done: make(chan struct{}), cancel: cancel, explicit: explicit}
+	f := &flight{done: make(chan struct{}), cancel: cancel, explicit: explicit, who: who}
 	p.flight = f
 
 	// A copy of the Manager per flight, so its browser hook knows which
@@ -113,6 +118,7 @@ func (p *Proxy) start(explicit bool) *flight {
 	open := m.OpenBrowser
 	m.OpenBrowser = func(u string) error { return p.openBrowser(f, open, u) }
 	m.Stderr = p.opts.Log
+	m.Caller, m.FromTray = who, explicit
 
 	go func() {
 		e, err := m.Token(ctx, explicit)
@@ -171,7 +177,7 @@ func (p *Proxy) openBrowser(f *flight, open func(string) error, u string) error 
 	f.browserOpened = true
 	p.mu.Unlock()
 	p.notify()
-	p.logf("opening the browser to sign in")
+	p.logf("opening the browser to sign in%s", describeCaller(f.who))
 	if open == nil {
 		return errors.New("no browser")
 	}
@@ -188,7 +194,7 @@ func (p *Proxy) SignIn() {
 		old.superseded = true
 		old.cancel()
 	}
-	p.start(true)
+	p.start(nil)
 }
 
 // SignOut deletes the stored tokens and forgets the one in memory.

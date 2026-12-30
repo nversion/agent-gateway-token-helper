@@ -236,6 +236,11 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "permission_error", "PERMISSION_DENIED", msg)
 		return
 	}
+	marker, err := takeMarker(r.URL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request_error", "INVALID_ARGUMENT", "bad escape in the path: "+err.Error())
+		return
+	}
 	authorized := p.hasKey(r)
 	if r.URL.Path == StatusPath {
 		p.serveStatus(w, authorized)
@@ -246,7 +251,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 			"missing or wrong local key: use the key that \"agw-token proxy key\" prints as the API key")
 		return
 	}
-	e, err := p.token(r.Context())
+	e, err := p.token(r.Context(), requestCaller(marker, r))
 	if err != nil {
 		if r.Context().Err() != nil {
 			return
