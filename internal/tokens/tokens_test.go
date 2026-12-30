@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nversion/agent-gateway-token-helper/internal/config"
+	"github.com/nversion/agent-gateway-token-helper/internal/login"
 	"github.com/nversion/agent-gateway-token-helper/internal/oidctest"
 	"github.com/nversion/agent-gateway-token-helper/internal/store"
 )
@@ -34,9 +36,13 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// browser plays the user's browser: it follows the authorization URL, which
-// the fake provider immediately redirects to the loopback callback.
+// browser plays the user's browser: it continues from the landing page to
+// the authorization URL, which the fake provider immediately redirects to the
+// loopback callback.
 func browser(u string) error {
+	if strings.Contains(u, "/.agw/start/") {
+		u += login.ContinueSuffix
+	}
 	go func() {
 		resp, err := http.Get(u)
 		if err == nil {
@@ -308,5 +314,134 @@ func TestClientSecretSent(t *testing.T) {
 	m.Config.ClientSecret = "s3cret"
 	if _, err := m.Token(context.Background(), false); err != nil {
 		t.Fatalf("Token: %v\n%s", err, stderr)
+	}
+}
+
+// fetch returns the body of the page at u.
+func fetch(t *testing.T, u string) string {
+	t.Helper()
+	resp, err := http.Get(u)
+	if err != nil {
+		t.Error(err)
+		return ""
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Error(err)
+	}
+	return string(body)
+}
+
+// pages makes m play a browser that reads the landing page and the result
+// page, which it returns in that order.
+func pages(t *testing.T, m *Manager) <-chan string {
+	t.Helper()
+	got := make(chan string, 2)
+	m.OpenBrowser = func(u string) error {
+		go func() {
+			got <- fetch(t, u)
+			got <- fetch(t, u+login.ContinueSuffix)
+		}()
+		return nil
+	}
+	return got
+}
+
+func TestLandingPage(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		force      bool
+		tray       bool
+		caller     string
+		detected   bool
+		wantCalls  int
+		want, lack string
+	}{
+		{"marker", false, false, "Claude Code", false, 1, "<strong>Claude Code</strong> needs a new token", "(detected)"},
+		{"detected", false, false, "Gemini CLI", true, 1, "(detected)", "An application on"},
+		{"unknown", false, false, "", true, 1, "An application on this computer needs", "(detected)"},
+		{"login", true, false, "Codex", false, 0, "You ran agw-token login.", "Codex"},
+		{"tray", true, true, "Codex", false, 0, "from the agw-token tray menu.", "Codex"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := oidctest.Start(t, oidctest.Options{})
+			m, stderr := newManager(t, p, t.TempDir())
+			m.Config.Provider, m.Config.Gateway = "entra", "https://gw.example.com/base"
+			m.FromTray = tt.tray
+			calls := 0
+			m.Caller = func() (string, bool) {
+				calls++
+				return tt.caller, tt.detected
+			}
+			got := pages(t, m)
+			if _, err := m.Token(context.Background(), tt.force); err != nil {
+				t.Fatalf("Token: %v\n%s", err, stderr)
+			}
+			landing, result := <-got, <-got
+			for _, want := range []string{tt.want, "<dd>gw.example.com</dd>", "Microsoft Entra ID · 127.0.0.1:"} {
+				if !strings.Contains(landing, want) {
+					t.Errorf("landing page lacks %q:\n%s", want, landing)
+				}
+			}
+			if strings.Contains(landing, tt.lack) {
+				t.Errorf("landing page has %q:\n%s", tt.lack, landing)
+			}
+			if !strings.Contains(result, "<dd>alice@example.com</dd>") || !strings.Contains(result, "<dd>gw.example.com</dd>") {
+				t.Errorf("result page lacks the account or gateway:\n%s", result)
+			}
+			if calls != tt.wantCalls {
+				t.Errorf("Caller called %d times, want %d", calls, tt.wantCalls)
+			}
+
+			// A stored token needs no caller.
+			if _, err := m.Token(context.Background(), false); err != nil {
+				t.Fatal(err)
+			}
+			if calls != tt.wantCalls {
+				t.Error("Caller called for a stored token")
+			}
+		})
+	}
+}
+
+func TestResultPageAccountWithoutEmail(t *testing.T) {
+	p := oidctest.Start(t, oidctest.Options{User: oidctest.User{Subject: "sub-1"}})
+	m, _ := newManager(t, p, t.TempDir())
+	got := pages(t, m)
+	if _, err := m.Token(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	<-got
+	if result := <-got; !strings.Contains(result, "<dd>sub-1</dd>") {
+		t.Errorf("result page lacks the subject:\n%s", result)
+	}
+}
+
+func TestResultPageRejectedIDToken(t *testing.T) {
+	p := oidctest.Start(t, oidctest.Options{})
+	p.SetClaimOverrides(map[string]any{"aud": "someone-else"})
+	m, _ := newManager(t, p, t.TempDir())
+	got := pages(t, m)
+	if _, err := m.Token(context.Background(), false); err == nil {
+		t.Fatal("Token succeeded")
+	}
+	<-got
+	if result := <-got; !strings.Contains(result, "Sign-in failed") || !strings.Contains(result, "someone-else") {
+		t.Errorf("result page does not show the error:\n%s", result)
+	}
+}
+
+func TestNoBrowserHasNoLandingPage(t *testing.T) {
+	p := oidctest.Start(t, oidctest.Options{})
+	m, _ := newManager(t, p, t.TempDir())
+	m.Config.NoBrowser = true
+	m.Config.LoginTimeout = 50 * time.Millisecond
+	m.Caller = func() (string, bool) {
+		t.Error("Caller called with --no-browser")
+		return "", false
+	}
+	if _, err := m.Token(context.Background(), false); err == nil {
+		t.Fatal("Token succeeded without a browser")
 	}
 }

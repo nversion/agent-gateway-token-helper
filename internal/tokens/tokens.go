@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"time"
@@ -36,8 +37,16 @@ type Manager struct {
 	Store  *store.Store
 	// HTTPClient is used for discovery and the token endpoint.
 	HTTPClient *http.Client
-	// OpenBrowser opens the authorization URL unless Config.NoBrowser is set.
+	// OpenBrowser opens the sign-in's landing page unless Config.NoBrowser
+	// is set.
 	OpenBrowser func(url string) error
+	// Caller returns the display name of the program that needs the token,
+	// and whether it was detected rather than configured; nil or "" means
+	// unknown. It is only a hint for the landing page, and is called only
+	// when an automatic sign-in is about to open the browser.
+	Caller func() (name string, detected bool)
+	// FromTray says that a forced login was started from the tray.
+	FromTray bool
 	// Stderr receives messages for the user.
 	Stderr io.Writer
 	Now    func() time.Time
@@ -94,7 +103,7 @@ func (m *Manager) Token(ctx context.Context, forceLogin bool) (*store.Entry, err
 		}
 	}
 
-	e, err := m.login(ctx)
+	e, err := m.login(ctx, forceLogin)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +207,33 @@ func (m *Manager) refresh(ctx context.Context, cached *store.Entry) (*store.Entr
 	}, cached.RefreshToken)
 }
 
-func (m *Manager) login(ctx context.Context) (*store.Entry, error) {
+// landing describes a sign-in that is about to open the browser.
+func (m *Manager) landing(forceLogin bool) *login.Landing {
+	l := &login.Landing{}
+	switch {
+	case !forceLogin:
+		l.Started = login.StartedAutomatic
+		if m.Caller != nil {
+			l.Caller, l.CallerDetected = m.Caller()
+		}
+	case m.FromTray:
+		l.Started = login.StartedTray
+	default:
+		l.Started = login.StartedLogin
+	}
+	if u, err := url.Parse(m.Config.Gateway); err == nil {
+		l.Gateway = u.Host
+	}
+	switch m.Config.Provider {
+	case "entra":
+		l.Provider = "Microsoft Entra ID"
+	case "google":
+		l.Provider = "Google"
+	}
+	return l
+}
+
+func (m *Manager) login(ctx context.Context, forceLogin bool) (*store.Entry, error) {
 	doc, err := m.discover(ctx)
 	if err != nil {
 		return nil, err
@@ -208,8 +243,13 @@ func (m *Manager) login(ctx context.Context) (*store.Entry, error) {
 	if m.Config.NoBrowser {
 		open = nil
 	}
+	var landing *login.Landing
+	if open != nil {
+		landing = m.landing(forceLogin)
+	}
+	var e *store.Entry
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, m.client())
-	res, err := login.Run(ctx, login.Params{
+	_, err = login.Run(ctx, login.Params{
 		AuthURL:      conf.Endpoint.AuthURL,
 		TokenURL:     conf.Endpoint.TokenURL,
 		AuthStyle:    conf.Endpoint.AuthStyle,
@@ -222,18 +262,32 @@ func (m *Manager) login(ctx context.Context) (*store.Entry, error) {
 		PortSearch:   m.Config.PortSearch,
 		CallbackPath: m.Config.CallbackPath,
 		OpenBrowser:  open,
-		Out:          m.Stderr,
-		Timeout:      m.Config.LoginTimeout,
+		Landing:      landing,
+		// Checked here so that the browser also learns when the ID token is
+		// not acceptable.
+		Finish: func(tok *oauth2.Token, nonce string) (string, error) {
+			var err error
+			e, err = m.entry(tok, idtoken.Expect{
+				Issuer:   doc.Issuer,
+				ClientID: m.Config.ClientID,
+				Nonce:    nonce,
+				Now:      m.now(),
+			}, "")
+			if err != nil {
+				return "", err
+			}
+			if e.Email != "" {
+				return e.Email, nil
+			}
+			return e.Subject, nil
+		},
+		Out:     m.Stderr,
+		Timeout: m.Config.LoginTimeout,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return m.entry(res.Token, idtoken.Expect{
-		Issuer:   doc.Issuer,
-		ClientID: m.Config.ClientID,
-		Nonce:    res.Nonce,
-		Now:      m.now(),
-	}, "")
+	return e, nil
 }
 
 // entry validates the ID token in tok and builds the store entry.
