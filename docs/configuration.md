@@ -55,29 +55,39 @@ scope on this system:
 ```sh
 # Every user of the machine, as root or from an elevated prompt
 sudo agw-token setup claude-desktop,claude-code --system --provider entra --gateway https://gateway.example.com
+
+# Yourself
+agw-token setup claude-code,codex --provider entra --gateway https://gateway.example.com
 ```
 
 | Harness | `--user` (default) | `--system` |
 |---|---|---|
 | `claude-desktop` | Windows, with administrator rights | Windows and Linux; on macOS use an [MDM profile](mdm.md#macos-1) |
-| `claude-code` | Not yet | `managed-settings.d/50-agw-token.json`, which users cannot override |
+| `claude-code` | `~/.claude/settings.json`; with `--mcp-url`, also an MCP server named `gateway` in `~/.claude.json` | `managed-settings.d/50-agw-token.json`, which users cannot override |
+| `codex` | `~/.codex/config.toml` | The system `config.toml`: defaults that a user's own file overrides |
+| `antigravity` | Two environment variables: in `~/.zshrc` or `~/.bashrc` by your login shell, or your user environment on Windows | `admin_settings.json`, which stops the [desktop app](antigravity.md) from working; on Windows, machine environment variables |
 | `proxy` | The same as `proxy install` | A start-at-login entry for every user, from their next login |
+| `copilot` | A provider group in VS Code's `chatLanguageModels.json`. Needs `--copilot-model` | Not supported |
+| `gemini-cli` | `~/.gemini/.env` and `~/.gemini/settings.json`. `--gemini-model` sets the model | Not supported |
 
-Codex, Copilot, Gemini CLI and Antigravity are not supported yet; follow their guides.
+Copilot and Gemini CLI go through the [local proxy](proxy.md) and get its key, which
+differs per user. Add `proxy` to the list to start it at login.
 
 - Running it again changes only what differs, so run it after every upgrade.
 - `--dry-run` shows what would be written. `--check` writes nothing and exits 1 if
   anything differs, for example as an Intune detection script. Neither needs
   administrator rights.
-- `--remove` removes what `setup` wrote. It leaves Claude Desktop settings alone when
-  their credential helper is not `agw-token`.
+- `--remove` removes what `setup` wrote. It leaves settings alone when their credential
+  helper is not `agw-token`. Gemini CLI keeps its model and usage statistics settings.
+- Files that you or the harness also write to keep their other content. `setup` stops
+  with an error instead of replacing another Codex `model_provider`, another
+  `GEMINI_API_KEY`, or a Codex provider or MCP server named `gateway` that does not use
+  `agw-token`. It does not edit JSON files with comments.
 - `--ttl` (240 seconds) is how long a harness reuses a token and must be below
   `min-valid`; `--timeout` (300 seconds) is how long it waits for the helper.
 - The gateway and provider come from flags or `agw-token.json`. `AGW_*` variables are
   ignored, because the harness runs the helper without them, and `--system` reads only
   the `agw-token.json` next to the executable.
-- On Linux, `claude-desktop` refuses to replace a `managed-settings.json` that also
-  holds settings it does not write.
 
 ## Flags and environment variables
 

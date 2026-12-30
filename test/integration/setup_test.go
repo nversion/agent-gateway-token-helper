@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -35,5 +36,72 @@ func TestSetupReadOnly(t *testing.T) {
 	// This gateway is not configured on any real machine.
 	if code, out := setup("--check"); code != 1 || !strings.Contains(out, "claude-code: differs: ") {
 		t.Errorf("--check: exit %d\n%s", code, out)
+	}
+}
+
+// TestSetupUser configures harnesses in an empty home folder, checks them, and
+// removes them again. Claude Desktop and proxy would change the machine, and so
+// would antigravity on Windows.
+func TestSetupUser(t *testing.T) {
+	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
+		t.Skip("setup --user refuses to run as root")
+	}
+	exe := installAs(t, "agw-token")
+	home, state := t.TempDir(), t.TempDir()
+	list := "claude-code,codex,copilot,gemini-cli"
+	if runtime.GOOS != "windows" {
+		list += ",antigravity"
+	}
+	settings := []string{"--copilot-model", "claude-sonnet", "--provider", "entra", "--gateway", "https://gw.example", "--mcp-url", "https://gw.example/mcp"}
+	setup := func(args ...string) (int, string) {
+		t.Helper()
+		cmd := exec.Command(exe, append([]string{"setup", list}, args...)...)
+		cmd.Env = append(os.Environ(), "AGW_HOME="+state, "HOME="+home, "USERPROFILE="+home,
+			"APPDATA="+filepath.Join(home, "AppData", "Roaming"), "SHELL=/bin/bash",
+			"XDG_CONFIG_HOME=", "CODEX_HOME=", "CLAUDE_CONFIG_DIR=", "ZDOTDIR=")
+		out, err := cmd.CombinedOutput()
+		if err != nil && cmd.ProcessState == nil {
+			t.Fatal(err)
+		}
+		return cmd.ProcessState.ExitCode(), string(out)
+	}
+	// What the user had must survive all of it.
+	mine := map[string]string{
+		".claude/settings.json": "{\n  \"model\": \"opus\"\n}\n",
+		".codex/config.toml":    "model = \"gpt-5\" # mine\n\n[mcp_servers.x]\ncommand = \"y\"\n",
+	}
+	for name, data := range mine {
+		p := filepath.Join(home, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if code, out := setup(append(settings, "--check")...); code != 1 {
+		t.Fatalf("--check before: exit %d\n%s", code, out)
+	}
+	if code, out := setup(settings...); code != 0 || strings.Count(out, "updated ") != strings.Count(list, ",")+3 {
+		t.Fatalf("setup: exit %d\n%s", code, out)
+	}
+	if code, out := setup(append(settings, "--check")...); code != 0 {
+		t.Errorf("--check after: exit %d\n%s", code, out)
+	}
+	if code, out := setup(settings...); code != 0 || strings.Contains(out, "updated") {
+		t.Errorf("second run: exit %d\n%s", code, out)
+	}
+	if code, out := setup("--remove"); code != 0 || strings.Count(out, "removed settings from") < 5 {
+		t.Errorf("--remove: exit %d\n%s", code, out)
+	}
+	if code, out := setup("--remove"); code != 0 || strings.Contains(out, "removed") {
+		t.Errorf("second --remove: exit %d\n%s", code, out)
+	}
+	for name, want := range mine {
+		got, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(name)))
+		if err != nil || string(got) != want {
+			t.Errorf("%s: %v\n%s\nwant\n%s", name, err, got, want)
+		}
 	}
 }

@@ -62,12 +62,23 @@ func TestMatchesGenerator(t *testing.T) {
 			}
 
 			o.Helper = "/opt/agw/bin/" + c.binary
-			got, err := desktopLinux(o)
+			got, err := desktopSet(o, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if want := golden(t, name, "desktop", "linux", "managed-settings.json"); string(got) != want {
 				t.Errorf("managed-settings.json:\n%s\nwant:\n%s", got, want)
+			}
+
+			tables, err := codexTables(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err = codexSet(nil, tables); err != nil {
+				t.Fatal(err)
+			}
+			if want := golden(t, name, "codex", "linux", "config.toml"); string(got) != want {
+				t.Errorf("config.toml:\n%s\nwant:\n%s", got, want)
 			}
 
 			// The generator relies on PATH; setup writes the full path.
@@ -122,30 +133,20 @@ func TestShellWord(t *testing.T) {
 	}
 }
 
-func TestDesktopFileOwnership(t *testing.T) {
-	ours, err := desktopLinux(Options{Helper: "/usr/local/bin/agw-token-entra", Args: []string{"--x", "y"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		data          string
-		guarded, ours bool
-	}{
-		{string(ours), false, true},
-		{`{"inferenceProvider": "bedrock"}`, false, false},
-		{`{"inferenceCredentialHelper": "/opt/other-helper"}`, false, false},
-		{`{"inferenceCredentialHelper": "/usr/local/bin/agw-token", "disableAutoUpdates": true}`, true, true},
-		{"not json", true, false},
+func TestIsHelper(t *testing.T) {
+	for in, want := range map[string]bool{
+		"/usr/local/bin/agw-token":                                             true,
+		"/usr/local/bin/agw-token-entra --no-login":                            true,
+		"'/opt/my tools/agw-token' --profile work":                             true,
+		`"C:\Program Files\Agent Gateway helper\AGW-Token.exe" --profile work`: true,
+		"":                       false,
+		"/opt/other-helper":      false,
+		"cat /etc/agw-token":     false,
+		"'/opt/agw-token/other'": false,
 	} {
-		if err := desktopGuard([]byte(c.data)); (err != nil) != c.guarded {
-			t.Errorf("guard %s: %v", c.data, err)
+		if got := isHelperCommand(in); got != want {
+			t.Errorf("%s: %v", in, got)
 		}
-		if got := desktopFileOurs([]byte(c.data)); got != c.ours {
-			t.Errorf("ours %s: %v", c.data, got)
-		}
-	}
-	if !isHelper(`C:\Program Files\Agent Gateway helper\AGW-Token.exe`) {
-		t.Error("Windows path not recognized")
 	}
 }
 
@@ -171,12 +172,12 @@ func TestCodeParentSettings(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			ch, err := planCodeIn(Options{Gateway: "https://gw.example", Helper: "/usr/local/bin/agw-token", TTL: 240}, dir)
+			ch, err := planCodeSystem(Options{System: true, Gateway: "https://gw.example", Helper: "/usr/local/bin/agw-token", TTL: 240}, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.Contains(ch.Preview(), `"parentSettingsBehavior": "merge"`); got != c.merge {
-				t.Errorf("merge = %v, want %v:\n%s", got, c.merge, ch.Preview())
+			if got := strings.Contains(ch[0].Preview(), `"parentSettingsBehavior": "merge"`); got != c.merge {
+				t.Errorf("merge = %v, want %v:\n%s", got, c.merge, ch[0].Preview())
 			}
 		})
 	}

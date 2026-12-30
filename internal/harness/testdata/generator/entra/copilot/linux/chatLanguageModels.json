@@ -1,0 +1,21 @@
+[
+  {
+    "name": "Agent Gateway",
+    "vendor": "customendpoint",
+    "apiType": "messages",
+    "models": [
+      {
+        "id": "claude-sonnet",
+        "name": "claude-sonnet (gateway)",
+        "url": "http://127.0.0.1:18484",
+        "toolCalling": true,
+        "vision": true,
+        "maxInputTokens": 200000,
+        "maxOutputTokens": 64000,
+        "requestHeaders": {
+          "x-api-key": "REPLACE-WITH-agw-token-proxy-key"
+        }
+      }
+    ]
+  }
+]

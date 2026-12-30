@@ -17,8 +17,17 @@ import (
 // KeyFile is the local key's file name in the state directory.
 const KeyFile = "proxy-key"
 
-// keyPrefix makes the key recognisable in a harness config.
-const keyPrefix = "agw-local-"
+// KeyPrefix starts every local key. It makes the key recognisable in a harness config.
+const KeyPrefix = "agw-local-"
+
+// LoadKey returns the local key from stateDir, or "" if there is none yet.
+func LoadKey(stateDir string) (string, error) {
+	k, err := readKey(filepath.Join(stateDir, KeyFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return k, err
+}
 
 // LoadOrCreateKey returns the per-user local key from stateDir, creating it
 // on first use. The file is readable only by the user, like the file token
@@ -40,7 +49,7 @@ func LoadOrCreateKey(ctx context.Context, stateDir string) (string, error) {
 		return k, err
 	}
 
-	key := keyPrefix + rand.Text()
+	key := KeyPrefix + rand.Text()
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return "", err
 	}

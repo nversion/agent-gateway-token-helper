@@ -19,12 +19,6 @@ type File struct {
 	// administrator, and never written or read through a symbolic link.
 	// Without it an existing file keeps its mode and a link is followed.
 	System bool
-	// Guard, if set, refuses to replace or remove an existing file whose
-	// contents it returns an error for.
-	Guard func(existing []byte) error
-	// Ours, if set, reports whether an existing file was written by this
-	// program; Remove leaves others alone.
-	Ours func(existing []byte) bool
 }
 
 // Target implements Change.
@@ -33,16 +27,16 @@ func (f *File) Target() string { return f.Path }
 // Preview implements Change.
 func (f *File) Preview() string { return string(f.Data) }
 
-// read returns the file's contents, or nil and no info if it does not exist.
-func (f *File) read() ([]byte, fs.FileInfo, error) {
+// read returns a file's contents, or nil and no info if it does not exist.
+func read(path string, system bool) ([]byte, fs.FileInfo, error) {
 	stat := os.Stat
-	if f.System {
+	if system {
 		stat = os.Lstat
-		if err := checkDir(filepath.Dir(f.Path)); err != nil {
+		if err := checkDir(filepath.Dir(path)); err != nil {
 			return nil, nil, err
 		}
 	}
-	fi, err := stat(f.Path)
+	fi, err := stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, nil
 	}
@@ -50,12 +44,12 @@ func (f *File) read() ([]byte, fs.FileInfo, error) {
 		return nil, nil, err
 	}
 	if fi.Mode()&fs.ModeSymlink != 0 {
-		return nil, nil, fmt.Errorf("%s is a symbolic link; remove it first", f.Path)
+		return nil, nil, fmt.Errorf("%s is a symbolic link; remove it first", path)
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%s is not a regular file", f.Path)
+		return nil, nil, fmt.Errorf("%s is not a regular file", path)
 	}
-	data, err := os.ReadFile(f.Path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -64,17 +58,12 @@ func (f *File) read() ([]byte, fs.FileInfo, error) {
 
 // Diff implements Change.
 func (f *File) Diff() (string, error) {
-	data, fi, err := f.read()
+	data, fi, err := read(f.Path, f.System)
 	if err != nil {
 		return "", err
 	}
 	if fi == nil {
 		return f.Path + " is missing", nil
-	}
-	if f.Guard != nil {
-		if err := f.Guard(data); err != nil {
-			return "", fmt.Errorf("%s: %w", f.Path, err)
-		}
 	}
 	if !bytes.Equal(data, f.Data) {
 		return f.Path + " has other contents", nil
@@ -97,51 +86,46 @@ func (f *File) Apply() error {
 		return err
 	}
 	if f.System {
-		return replace(f.Path, f.Data, 0o644)
+		return replace(f.Path, f.Data, 0o644, nil)
 	}
-	path, mode := f.Path, fs.FileMode(0o644)
-	if fi, err := os.Lstat(path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
-		// Renaming over the link would replace it with a plain file.
-		if path, err = filepath.EvalSymlinks(path); err != nil {
-			return err
-		}
+	path, err := resolve(f.Path)
+	if err != nil {
+		return err
 	}
+	mode := fs.FileMode(0o644)
 	if fi, err := os.Stat(path); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	return replace(path, f.Data, mode)
+	return replace(path, f.Data, mode, nil)
+}
+
+// resolve follows a symbolic link: renaming over the link itself would
+// replace it with a plain file.
+func resolve(path string) (string, error) {
+	if fi, err := os.Lstat(path); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		return path, nil
+	}
+	return filepath.EvalSymlinks(path)
 }
 
 // Installed implements Change.
 func (f *File) Installed() (bool, error) {
-	data, fi, err := f.read()
-	if err != nil || fi == nil {
-		return false, err
-	}
-	return f.Ours == nil || f.Ours(data), nil
+	_, fi, err := read(f.Path, f.System)
+	return fi != nil, err
 }
 
 // Remove implements Change.
 func (f *File) Remove() error {
-	ok, err := f.Installed()
-	if err != nil || !ok {
+	if ok, err := f.Installed(); err != nil || !ok {
 		return err
-	}
-	if f.Guard != nil {
-		data, _, err := f.read()
-		if err != nil {
-			return err
-		}
-		if err := f.Guard(data); err != nil {
-			return fmt.Errorf("%s: %w", f.Path, err)
-		}
 	}
 	return os.Remove(f.Path)
 }
 
 // replace writes data to a temporary file next to path and renames it over
-// path, so that a reader never sees half a file.
-func replace(path string, data []byte, mode fs.FileMode) error {
+// path, so that a reader never sees half a file. just, if set, is called
+// right before the rename and stops it with an error.
+func replace(path string, data []byte, mode fs.FileMode, just func() error) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".agw-token-*")
 	if err != nil {
 		return err
@@ -160,6 +144,11 @@ func replace(path string, data []byte, mode fs.FileMode) error {
 	}
 	if err != nil {
 		return err
+	}
+	if just != nil {
+		if err := just(); err != nil {
+			return err
+		}
 	}
 	for i := 0; ; i++ {
 		err = os.Rename(tmp.Name(), path)

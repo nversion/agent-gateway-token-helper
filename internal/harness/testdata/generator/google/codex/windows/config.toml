@@ -1,0 +1,11 @@
+model_provider = "gateway"
+
+[model_providers.gateway]
+name = "Agent Gateway"
+base_url = "https://agw.example.com/v1"
+wire_api = "responses"
+
+[model_providers.gateway.auth]
+command = 'C:\Program Files\Agent Gateway helper\agw-token-google.exe'
+timeout_ms = 300000
+refresh_interval_ms = 1800000

@@ -19,8 +19,9 @@ import (
 )
 
 // Options are the values the harness files are made from. To plan a removal
-// only System is needed.
+// only System and Remove are needed.
 type Options struct {
+	Remove bool
 	// System configures every user of the machine, not the current one.
 	System bool
 	// Gateway is the base URL, without a trailing slash.
@@ -36,6 +37,33 @@ type Options struct {
 	// Proxy returns the start-at-login entry. It is only called for the
 	// proxy, because it fails when the program the entry runs is missing.
 	Proxy func() (autostart.Entry, error)
+	// ProxyURL is where the local proxy listens and ProxyKey returns the key
+	// it wants. That is a function because it may have to make the key, or
+	// return "" in a dry run or check.
+	ProxyURL string
+	ProxyKey func() (string, error)
+	// MCPURL is an MCP server behind the gateway, for Claude Code. Optional.
+	MCPURL string
+	// CopilotModel and GeminiModel are model names as the gateway knows them.
+	CopilotModel string
+	GeminiModel  string
+}
+
+// Unsupported is an error that says why a harness cannot be configured here,
+// and what to do instead. With "all" the harness is skipped.
+type Unsupported string
+
+func (u Unsupported) Error() string { return string(u) }
+
+// hiddenKey stands in for the local key where people see it.
+const hiddenKey = "<output of agw-token proxy key>"
+
+func (o Options) key() (string, error) {
+	k, err := o.ProxyKey()
+	if k == "" {
+		k = hiddenKey
+	}
+	return k, err
 }
 
 // Harness is one AI tool, or the local proxy.
@@ -44,30 +72,32 @@ type Harness struct {
 	// Unsupported returns why the harness cannot be configured for the scope
 	// on this system, and what to do instead, or nil if it can.
 	Unsupported func(system bool) error
-	// Conflict, if set, returns why settings already on the machine would
-	// make the new ones useless.
-	Conflict func(system bool) error
-	Plan     func(Options) (change.Change, error)
+	Plan        func(Options) ([]change.Change, error)
+	// Notes, if set, returns what the user should know after the harness was
+	// configured.
+	Notes func(Options) []string
 }
 
 // All lists the harnesses in the order they are configured.
 var All = []Harness{
-	{Name: "claude-desktop", Unsupported: desktopUnsupported, Conflict: desktopConflict, Plan: planDesktop},
+	{Name: "claude-desktop", Unsupported: desktopUnsupported, Plan: planDesktop},
 	{Name: "claude-code", Unsupported: codeUnsupported, Plan: planCode},
-	{Name: "codex", Unsupported: notYet("codex")},
-	{Name: "copilot", Unsupported: notYet("copilot")},
-	{Name: "gemini-cli", Unsupported: notYet("gemini-cli")},
-	{Name: "antigravity", Unsupported: notYet("antigravity")},
+	{Name: "codex", Unsupported: codexUnsupported, Plan: planCodex},
+	{Name: "antigravity", Unsupported: antigravityUnsupported, Plan: planAntigravity, Notes: antigravityNotes},
+	// Before the harnesses that go through it.
 	{Name: "proxy", Unsupported: proxyUnsupported, Plan: planProxy},
+	{Name: "copilot", Unsupported: perUserOnly, Plan: planCopilot, Notes: proxyNotes},
+	{Name: "gemini-cli", Unsupported: perUserOnly, Plan: planGemini, Notes: geminiNotes},
 }
 
 // Site is where the setup guides and the generator are.
 const Site = "https://agw-token.nversion.dk/"
 
-func notYet(name string) func(bool) error {
-	return func(bool) error {
-		return fmt.Errorf("agw-token setup cannot configure %s yet; see %s", name, Site)
+func perUserOnly(system bool) error {
+	if system {
+		return errors.New("its settings hold a key that differs per user, so there are no machine-wide ones; run this with --user as each user")
 	}
+	return nil
 }
 
 // Parse returns the harnesses named in a comma-separated list, in the order
@@ -103,7 +133,7 @@ func proxyUnsupported(bool) error {
 	return autostart.ErrUnsupported
 }
 
-func planProxy(o Options) (change.Change, error) {
+func planProxy(o Options) ([]change.Change, error) {
 	var e autostart.Entry
 	if o.Proxy != nil {
 		var err error
@@ -111,7 +141,20 @@ func planProxy(o Options) (change.Change, error) {
 			return nil, err
 		}
 	}
-	return autostart.Change(e, o.System)
+	c, err := autostart.Change(e, o.System)
+	return []change.Change{c}, err
+}
+
+// proxyNotes points out that nothing starts the proxy.
+func proxyNotes(Options) []string {
+	for _, system := range []bool{false, true} {
+		if c, err := autostart.Change(autostart.Entry{}, system); err == nil {
+			if ok, err := c.Installed(); ok || err != nil {
+				return nil
+			}
+		}
+	}
+	return []string{`this goes through the local proxy, which does not start at login yet; add it with "agw-token setup proxy"`}
 }
 
 // command renders the helper and its arguments as one shell command.
@@ -125,6 +168,20 @@ func command(o Options, goos string) (string, error) {
 		parts = append(parts, q)
 	}
 	return strings.Join(parts, " "), nil
+}
+
+// isHelperCommand reports whether a shell command runs this program.
+func isHelperCommand(cmd string) bool {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return false
+	}
+	end := " "
+	if q := cmd[:1]; q == `"` || q == "'" {
+		cmd, end = cmd[1:], q
+	}
+	first, _, _ := strings.Cut(cmd, end)
+	return isHelper(first)
 }
 
 func shellWord(s, goos string) (string, error) {

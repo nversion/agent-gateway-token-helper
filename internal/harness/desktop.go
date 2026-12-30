@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"maps"
 	"path"
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/nversion/agent-gateway-token-helper/internal/change"
+	"github.com/nversion/agent-gateway-token-helper/internal/jsonedit"
 )
 
 // desktopKeys are the Claude Desktop settings this program writes.
@@ -61,43 +59,51 @@ func desktopValues(o Options) ([]change.Value, error) {
 	), nil
 }
 
-// desktopLinux is managed-settings.json, which takes real numbers and arrays.
-func desktopLinux(o Options) ([]byte, error) {
-	return marshal(struct {
-		Provider string   `json:"inferenceProvider"`
-		BaseURL  string   `json:"inferenceGatewayBaseUrl"`
-		Kind     string   `json:"inferenceCredentialKind"`
-		Helper   string   `json:"inferenceCredentialHelper"`
-		Args     []string `json:"inferenceCredentialHelperArgs,omitempty"`
-		TTL      int      `json:"inferenceCredentialHelperTtlSec"`
-		Timeout  int      `json:"inferenceCredentialHelperTimeoutSec"`
-	}{"gateway", o.Gateway, "helper-script", o.Helper, o.Args, o.TTL, o.Timeout}, "  ")
-}
-
-// desktopGuard refuses a managed-settings.json that holds settings this
-// program does not write, since writing the file would drop them.
-func desktopGuard(existing []byte) error {
-	var have map[string]json.RawMessage
-	if err := json.Unmarshal(existing, &have); err != nil {
-		return fmt.Errorf("not replacing a file that is not valid JSON: %w", err)
+// desktopSet puts the settings into managed-settings.json, which takes real
+// numbers and arrays, and keeps the administrator's other settings.
+func desktopSet(o Options, data []byte) ([]byte, error) {
+	set := map[string]any{
+		"inferenceProvider":                   "gateway",
+		"inferenceGatewayBaseUrl":             o.Gateway,
+		"inferenceCredentialKind":             "helper-script",
+		"inferenceCredentialHelper":           o.Helper,
+		"inferenceCredentialHelperTtlSec":     o.TTL,
+		"inferenceCredentialHelperTimeoutSec": o.Timeout,
 	}
-	var other []string
-	for _, k := range slices.Sorted(maps.Keys(have)) {
-		if !slices.Contains(desktopKeys, k) {
-			other = append(other, k)
+	if len(o.Args) > 0 {
+		set["inferenceCredentialHelperArgs"] = o.Args
+	}
+	var err error
+	for _, k := range desktopKeys {
+		if v, ok := set[k]; ok {
+			data, err = jsonedit.Set(data, v, k)
+		} else {
+			data, err = jsonedit.Delete(data, k)
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
-	if len(other) > 0 {
-		return fmt.Errorf("the file has settings agw-token does not manage (%s); edit it by hand", strings.Join(other, ", "))
-	}
-	return nil
+	return data, nil
 }
 
-func desktopFileOurs(existing []byte) bool {
-	var have struct {
-		Helper string `json:"inferenceCredentialHelper"`
+func desktopUnset(data []byte) ([]byte, error) {
+	helper, err := jsonedit.String(data, "inferenceCredentialHelper")
+	if err != nil || !isHelper(helper) {
+		return data, err
 	}
-	return json.Unmarshal(existing, &have) == nil && isHelper(have.Helper)
+	return deleteKeys(data, desktopKeys...)
+}
+
+// deleteKeys deletes members, given as paths with dots.
+func deleteKeys(data []byte, paths ...string) ([]byte, error) {
+	var err error
+	for _, p := range paths {
+		if data, err = jsonedit.Delete(data, strings.Split(p, ".")...); err != nil {
+			return nil, err
+		}
+	}
+	return data, nil
 }
 
 // isHelper reports whether a configured credential helper is this program,

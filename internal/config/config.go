@@ -510,10 +510,13 @@ func checkCallbackPath(p string) error {
 
 // CheckIssuerURL requires https, except for loopback hosts so a local test
 // provider can be used without custom CA roots.
-func CheckIssuerURL(issuer string) error {
-	u, err := url.Parse(issuer)
+func CheckIssuerURL(issuer string) error { return CheckURL("issuer", issuer) }
+
+// CheckURL is the same check for a setting called name.
+func CheckURL(name, value string) error {
+	u, err := url.Parse(value)
 	if err != nil {
-		return fmt.Errorf("invalid issuer %q: %w", issuer, err)
+		return fmt.Errorf("invalid %s %q: %w", name, value, err)
 	}
 	switch {
 	case u.Scheme == "https" && u.Host != "":
@@ -521,7 +524,7 @@ func CheckIssuerURL(issuer string) error {
 	case u.Scheme == "http" && isLoopback(u.Hostname()):
 		return nil
 	default:
-		return fmt.Errorf("invalid issuer %q: must be an https URL (http is only allowed for loopback hosts)", issuer)
+		return fmt.Errorf("invalid %s %q: must be an https URL (http is only allowed for loopback hosts)", name, value)
 	}
 }
 

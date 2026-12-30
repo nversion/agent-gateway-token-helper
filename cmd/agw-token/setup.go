@@ -29,11 +29,13 @@ program as their credential helper. Running it again only changes what differs.
 
 Harnesses:
   claude-desktop  --user on Windows, --system on Windows and Linux
-  claude-code     --system
-  proxy           the entry that starts the local proxy at login
+  claude-code     both; --system cannot be overridden by users
+  codex           both; --system sets defaults that users can override
+  antigravity     both
+  proxy           both; the entry that starts the local proxy at login
+  copilot         --user, through the proxy; needs --copilot-model
+  gemini-cli      --user, through the proxy
   all             every harness that supports the scope on this system
-
-codex, copilot, gemini-cli and antigravity are not supported yet.
 
 A harness named here that does not support the scope is an error, and nothing
 is written. Settings come from flags and agw-token.json; AGW_* variables are
@@ -46,7 +48,7 @@ Flags:
 `
 
 // setupOnly are the flags that are not settings of agw-token itself.
-var setupOnly = []string{"user", "system", "dry-run", "check", "remove", "ttl", "timeout"}
+var setupOnly = []string{"user", "system", "dry-run", "check", "remove", "ttl", "timeout", "mcp-url", "copilot-model", "gemini-model"}
 
 // proxyOnly are the settings the credential helper has no use for.
 var proxyOnly = []string{"gateway", "proxy-listen", "proxy-login-wait", "proxy-login-cooldown"}
@@ -56,6 +58,9 @@ type setupRun struct {
 	stdout, stderr        io.Writer
 	system                bool
 	dryRun, check, remove bool
+	// differs is set once --check found a difference, and wrote when the
+	// last harness was changed.
+	differs, wrote bool
 }
 
 // setup writes, checks or removes harness configuration.
@@ -78,6 +83,9 @@ func setup(ctx context.Context, args []string, stdout, stderr io.Writer, src con
 	fl.BoolVar(&r.remove, "remove", false, "remove what setup wrote")
 	ttl := fl.Int("ttl", 240, "seconds a harness reuses a token; must be below min-valid")
 	timeout := fl.Int("timeout", 300, "seconds a harness waits for the helper, including a browser sign-in")
+	mcpURL := fl.String("mcp-url", "", "MCP server behind the gateway to add to Claude Code; only with --user")
+	copilotModel := fl.String("copilot-model", "", "model for Copilot, as the gateway names it")
+	geminiModel := fl.String("gemini-model", "", "model for Gemini CLI, as the gateway names it (default: leave its setting alone)")
 	fl.String("profile", "", "profile in agw-token.json (default \"default\")")
 	for _, k := range config.Keys {
 		// Harnesses need the raw token.
@@ -114,6 +122,13 @@ func setup(ctx context.Context, args []string, stdout, stderr io.Writer, src con
 		return errorf(2, "--ttl must be at least 1 second")
 	case *timeout < 1 || *timeout > 600:
 		return errorf(2, "--timeout must be between 1 and 600 seconds")
+	case *mcpURL != "" && r.system:
+		return errorf(2, "--mcp-url needs --user: a machine-wide MCP file would keep users from adding their own servers")
+	}
+	if *mcpURL != "" {
+		if err := config.CheckURL("mcp-url", *mcpURL); err != nil {
+			return errorf(2, "%v", err)
+		}
 	}
 	harnesses, all, err := harness.Parse(lists[0])
 	if err != nil {
@@ -134,24 +149,26 @@ func setup(ctx context.Context, args []string, stdout, stderr io.Writer, src con
 	// Everything is checked before anything is written.
 	skipped := map[string]error{}
 	for _, h := range harnesses {
-		err := h.Unsupported(r.system)
-		if err == nil && !r.remove && h.Conflict != nil {
-			err = h.Conflict(r.system)
+		if err := h.Unsupported(r.system); err != nil {
+			if !all {
+				return errorf(2, "%s: %v", h.Name, err)
+			}
+			skipped[h.Name] = err
 		}
-		if err == nil {
-			continue
+	}
+	for _, f := range []struct{ flag, value, harness string }{
+		{"mcp-url", *mcpURL, "claude-code"}, {"copilot-model", *copilotModel, "copilot"}, {"gemini-model", *geminiModel, "gemini-cli"},
+	} {
+		if f.value != "" && !slices.ContainsFunc(harnesses, func(h harness.Harness) bool { return h.Name == f.harness }) {
+			return errorf(2, "--%s is only for %s, which is not in the list", f.flag, f.harness)
 		}
-		if !all {
-			return errorf(2, "%s: %v", h.Name, err)
-		}
-		skipped[h.Name] = err
 	}
 	if !r.dryRun && !r.check {
 		if err := checkRights(r.system); err != nil {
 			return errorf(2, "%v", err)
 		}
 	}
-	opts := harness.Options{System: r.system}
+	opts := harness.Options{System: r.system, Remove: r.remove}
 	var cfg *config.Config
 	if !r.remove {
 		if cfg, err = config.Load(src); err != nil {
@@ -160,16 +177,29 @@ func setup(ctx context.Context, args []string, stdout, stderr io.Writer, src con
 		if opts, err = setupOptions(src, cfg, r.system, *ttl, *timeout); err != nil {
 			return errorf(2, "%v", err)
 		}
+		opts.MCPURL, opts.CopilotModel, opts.GeminiModel = *mcpURL, *copilotModel, *geminiModel
+		opts.ProxyKey = func() (string, error) {
+			// Only a run that writes may create the key.
+			if r.dryRun || r.check {
+				return proxy.LoadKey(cfg.Dirs.State)
+			}
+			return proxy.LoadOrCreateKey(ctx, cfg.Dirs.State)
+		}
 		if len(ignored) > 0 {
 			_, _ = fmt.Fprintf(stderr, "agw-token: ignoring %s; pass flags or use agw-token.json instead\n", strings.Join(ignored, ", "))
 		}
 	}
-	plans := map[string]change.Change{}
+	plans := map[string][]change.Change{}
 	for _, h := range harnesses {
 		if skipped[h.Name] != nil {
 			continue
 		}
 		if plans[h.Name], err = h.Plan(opts); err != nil {
+			var unsupported harness.Unsupported
+			if all && errors.As(err, &unsupported) {
+				skipped[h.Name] = err
+				continue
+			}
 			return errorf(2, "%s: %v", h.Name, err)
 		}
 	}
@@ -180,7 +210,7 @@ func setup(ctx context.Context, args []string, stdout, stderr io.Writer, src con
 			_, _ = fmt.Fprintf(stdout, "%s: skipped: %v\n", h.Name, err)
 			continue
 		}
-		result, ok, err := r.run(ctx, h, plans[h.Name], cfg)
+		result, err := r.run(ctx, h, plans[h.Name], cfg)
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) && !r.system {
 				err = fmt.Errorf("%w (this may need administrator rights)", err)
@@ -190,51 +220,90 @@ func setup(ctx context.Context, args []string, stdout, stderr io.Writer, src con
 			continue
 		}
 		_, _ = fmt.Fprintf(stdout, "%s: %s\n", h.Name, result)
-		if !ok {
+		if r.differs {
 			code = 1
+		}
+		if r.wrote && !r.remove && h.Notes != nil {
+			for _, n := range h.Notes(opts) {
+				_, _ = fmt.Fprintf(stdout, "  note: %s\n", n)
+			}
 		}
 	}
 	return code
 }
 
-// run handles one harness. It returns the line to print, and false if
-// --check found a difference.
-func (r *setupRun) run(ctx context.Context, h harness.Harness, c change.Change, cfg *config.Config) (string, bool, error) {
+// run handles one harness and returns what to print about it.
+func (r *setupRun) run(ctx context.Context, h harness.Harness, changes []change.Change, cfg *config.Config) (string, error) {
+	r.wrote = false
 	// The current user's proxy is also started and stopped.
 	userProxy := h.Name == "proxy" && !r.system
-	if r.remove {
-		found, err := c.Installed()
-		switch {
-		case err != nil:
-			return "", false, err
-		case !found:
-			return "ok, nothing to remove", true, nil
-		case r.dryRun:
-			return "would remove " + c.Target(), true, nil
-		case userProxy:
-			err = quietly(func(stderr io.Writer) int {
-				return proxyUninstall(ctx, io.Discard, stderr, r.src)
-			})
-		default:
-			err = c.Remove()
+	var did []string
+	for _, c := range changes {
+		var s string
+		var err error
+		if r.remove {
+			s, err = r.removeOne(ctx, c, userProxy)
+		} else {
+			s, err = r.applyOne(ctx, c, userProxy, cfg)
 		}
-		return "removed " + c.Target(), true, err
+		if err != nil {
+			if len(did) > 0 {
+				// Earlier files of this harness are done.
+				err = fmt.Errorf("%s, but: %w", strings.Join(did, "; "), err)
+			}
+			return "", err
+		}
+		if s != "" {
+			did = append(did, s)
+		}
 	}
+	switch {
+	case len(did) > 0 && r.dryRun:
+		return strings.Join(did, "\n"+h.Name+": "), nil
+	case len(did) > 0:
+		return strings.Join(did, "; "), nil
+	case r.remove:
+		return "ok, nothing to remove", nil
+	}
+	return "ok", nil
+}
 
+// removeOne returns what was removed, or "".
+func (r *setupRun) removeOne(ctx context.Context, c change.Change, userProxy bool) (string, error) {
+	found, err := c.Installed()
+	if err != nil || !found {
+		return "", err
+	}
+	if r.dryRun {
+		return "would remove settings from " + c.Target(), nil
+	}
+	if userProxy {
+		err = quietly(func(stderr io.Writer) int {
+			return proxyUninstall(ctx, io.Discard, stderr, r.src)
+		})
+	} else {
+		err = c.Remove()
+	}
+	return "removed settings from " + c.Target(), err
+}
+
+// applyOne returns what was written or differs, or "".
+func (r *setupRun) applyOne(ctx context.Context, c change.Change, userProxy bool, cfg *config.Config) (string, error) {
 	diff, err := c.Diff()
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	if diff == "" && userProxy && !r.check && !r.dryRun && oldProxyRunning(ctx, cfg) {
 		diff = "an older version is running"
 	}
 	switch {
 	case diff == "":
-		return "ok", true, nil
+		return "", nil
 	case r.check:
-		return "differs: " + diff, false, nil
+		r.differs = true
+		return "differs: " + diff, nil
 	case r.dryRun:
-		return "would write " + c.Target() + "\n" + indent(c.Preview()), true, nil
+		return "would write " + c.Target() + "\n" + indent(c.Preview()), nil
 	case userProxy:
 		err = quietly(func(stderr io.Writer) int {
 			return proxyInstall(ctx, &tokens.Manager{Config: cfg}, r.src, io.Discard, stderr)
@@ -242,7 +311,8 @@ func (r *setupRun) run(ctx context.Context, h harness.Harness, c change.Change, 
 	default:
 		err = c.Apply()
 	}
-	return "updated " + c.Target(), true, err
+	r.wrote = err == nil
+	return "updated " + c.Target(), err
 }
 
 // quietly runs a command and turns what it writes to stderr into an error if
@@ -273,7 +343,7 @@ func oldProxyRunning(ctx context.Context, cfg *config.Config) bool {
 // setupOptions checks the configuration and turns it into what the harness
 // files need.
 func setupOptions(src config.Sources, cfg *config.Config, system bool, ttl, timeout int) (harness.Options, error) {
-	o := harness.Options{System: system, Gateway: cfg.Gateway, TTL: ttl, Timeout: timeout}
+	o := harness.Options{System: system, Gateway: cfg.Gateway, TTL: ttl, Timeout: timeout, ProxyURL: "http://" + cfg.ProxyListen}
 	if cfg.Gateway == "" {
 		return o, errors.New("set the gateway with --gateway or in agw-token.json")
 	}

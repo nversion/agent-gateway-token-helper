@@ -3,7 +3,6 @@
 package change
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,27 +136,5 @@ func TestUserFileKeepsLinkAndMode(t *testing.T) {
 	}
 	if fi, _ := os.Stat(target); fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", fi.Mode())
-	}
-}
-
-func TestGuardAndOurs(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "f")
-	if err := os.WriteFile(path, []byte("theirs"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	guard := errors.New("not ours to change")
-	f := &File{Path: path, Data: []byte("x"), Guard: func([]byte) error { return guard }}
-	if err := f.Apply(); !errors.Is(err, guard) {
-		t.Errorf("Apply: %v", err)
-	}
-	if err := f.Remove(); !errors.Is(err, guard) {
-		t.Errorf("Remove: %v", err)
-	}
-	f = &File{Path: path, Ours: func(b []byte) bool { return string(b) != "theirs" }}
-	if err := f.Remove(); err != nil {
-		t.Error(err)
-	}
-	if b, _ := os.ReadFile(path); string(b) != "theirs" {
-		t.Errorf("file now holds %q", b)
 	}
 }

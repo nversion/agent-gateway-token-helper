@@ -1,0 +1,13 @@
+{
+  "security": {
+    "auth": {
+      "selectedType": "gemini-api-key"
+    }
+  },
+  "model": {
+    "name": "gemini-4-hydrogen"
+  },
+  "privacy": {
+    "usageStatisticsEnabled": false
+  }
+}

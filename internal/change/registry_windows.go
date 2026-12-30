@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unsafe"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -20,6 +22,9 @@ type Registry struct {
 	// Ours, if set, reports whether the current values were written by this
 	// program; Remove leaves others alone. It gets the strings only.
 	Ours func(current map[string]string) bool
+	// Notify tells running programs that environment variables changed, so
+	// that what they start from now on gets them.
+	Notify bool
 	// DropKey deletes the key itself in Remove once nothing is left in it.
 	DropKey bool
 }
@@ -149,7 +154,23 @@ func (r *Registry) Apply() error {
 			}
 		}
 	}
+	r.notify()
 	return nil
+}
+
+var sendMessageTimeout = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW")
+
+func (r *Registry) notify() {
+	if !r.Notify {
+		return
+	}
+	const hwndBroadcast, wmSettingChange, smtoAbortIfHung = 0xffff, 0x1a, 2
+	name, err := windows.UTF16PtrFromString("Environment")
+	if err != nil {
+		return
+	}
+	// A program that does not answer only misses the news.
+	_, _, _ = sendMessageTimeout.Call(hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(name)), smtoAbortIfHung, 1000, 0)
 }
 
 func (r *Registry) delete(k registry.Key, name string) error {
@@ -192,6 +213,7 @@ func (r *Registry) Remove() error {
 			return err
 		}
 	}
+	r.notify()
 	if !r.DropKey {
 		return nil
 	}

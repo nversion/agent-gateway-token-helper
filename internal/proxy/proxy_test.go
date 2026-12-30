@@ -620,7 +620,7 @@ func TestLoadOrCreateKey(t *testing.T) {
 	}
 	wg.Wait()
 	for _, k := range keys {
-		if k != keys[0] || !strings.HasPrefix(k, keyPrefix) || len(k) < len(keyPrefix)+20 {
+		if k != keys[0] || !strings.HasPrefix(k, KeyPrefix) || len(k) < len(KeyPrefix)+20 {
 			t.Fatalf("keys %q", keys)
 		}
 	}
