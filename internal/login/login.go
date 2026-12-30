@@ -44,8 +44,13 @@ type Params struct {
 	// sends it.
 	CallbackPath string
 
-	// OpenBrowser opens the authorization URL; nil only prints it.
+	// OpenBrowser opens the landing page, or the authorization URL when
+	// Landing is nil; without OpenBrowser the authorization URL is only
+	// printed.
 	OpenBrowser func(url string) error
+	// Landing, when set, makes the browser open a local page that explains
+	// the sign-in before it continues to the provider.
+	Landing *Landing
 	// Out receives instructions for the user (stderr).
 	Out     io.Writer
 	Timeout time.Duration
@@ -95,11 +100,26 @@ func Run(ctx context.Context, p Params) (*Result, error) {
 	if path == "" {
 		path = "/"
 	}
+	openURL, landingPath, landing := authURL, "", ""
+	if p.Landing != nil {
+		// Random, so that a web page cannot probe for it.
+		landingPath = landingPrefix + rand.Text()
+		openURL = "http://" + p.RedirectHost + ":" + strconv.Itoa(port) + landingPath
+		landing = landingPage(p.Landing, landingPath+ContinueSuffix, authURL, time.Now(), p.Timeout)
+	}
 	// Match the path literally rather than via ServeMux, which would treat
 	// it as a routing pattern.
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != path {
-			http.NotFound(w, r)
+			switch {
+			case landing != "" && r.URL.Path == landingPath:
+				sendPage(w, http.StatusOK, landing)
+			case landing != "" && r.URL.Path == landingPath+ContinueSuffix:
+				setHeaders(w)
+				http.Redirect(w, r, authURL, http.StatusFound)
+			default:
+				http.NotFound(w, r)
+			}
 			return
 		}
 		q := r.URL.Query()
@@ -129,7 +149,7 @@ func Run(ctx context.Context, p Params) (*Result, error) {
 
 	if p.OpenBrowser != nil {
 		_, _ = fmt.Fprintln(p.Out, "Opening your browser to sign in. If it doesn't open, use the URL below.")
-		if err := p.OpenBrowser(authURL); err != nil {
+		if err := p.OpenBrowser(openURL); err != nil {
 			_, _ = fmt.Fprintf(p.Out, "Could not open a browser: %v\n", err)
 		}
 	}
