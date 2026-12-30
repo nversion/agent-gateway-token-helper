@@ -86,6 +86,32 @@ func landingPage(l *Landing, continuePath, authURL string, opened time.Time, tim
 `, next, seconds, describe(timeout)))
 }
 
+// sendResult answers the callback with how the login ended.
+func sendResult(w http.ResponseWriter, o outcome, gateway string) {
+	if o.err != nil {
+		sendPage(w, http.StatusBadRequest, failedPage(o.err))
+		return
+	}
+	sendPage(w, http.StatusOK, signedInPage(o.account, gateway))
+}
+
+func signedInPage(account, gateway string) string {
+	return page("Signed in", "", `<h1>You are signed in</h1>
+<p>You can close this tab and return to your application. If it showed a sign-in error while you were here, try the request again.</p>
+`+rows(
+		row{"Signed in as", html.EscapeString(account)},
+		row{"Gateway", html.EscapeString(gateway)},
+	))
+}
+
+func failedPage(err error) string {
+	return page("Sign-in failed", "", `<h1>Sign-in failed</h1>
+<p>You are not signed in, and your AI tools cannot reach the agent gateway until you are.</p>
+<div class="error"><strong>What went wrong</strong><code>`+html.EscapeString(err.Error())+`</code></div>
+<p>To try again, choose Sign in from the agw-token tray icon, or run agw-token login in a terminal.</p>
+`)
+}
+
 // row is one line of a page's table. value is HTML.
 type row struct{ label, value string }
 
@@ -146,6 +172,8 @@ strong{font-weight:650}
 .small{font-size:13px}
 dl{display:grid;grid-template-columns:minmax(6rem,9rem) minmax(0,1fr);row-gap:6px;padding:14px 16px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:14px}
 dd{margin:0;overflow-wrap:anywhere}
+.error{padding:14px 16px;background:var(--err-bg);border:1px solid var(--err-border);border-radius:8px;font-size:14px}
+code{display:block;margin-top:4px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .go{display:flex;flex-wrap:wrap;align-items:center;gap:16px}
 .button{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;background:var(--accent);color:var(--accent-text);border-radius:8px;font-weight:600;text-decoration:none}
 `
