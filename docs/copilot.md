@@ -70,6 +70,8 @@ place of the placeholder. **Chat: Open Language Models (JSON)** opens the file.
 
 The model then shows up in the chat model picker.
 
+- The URL has no [marker](proxy.md#signing-in) with the harness's name, because nobody has
+  checked yet that Copilot keeps a path in it. The proxy goes by the `User-Agent` instead.
 - The key goes in `requestHeaders`, not in `apiKey`. VS Code reads `apiKey` only as a
   reference to its own secret storage, which no file or script can fill: with a key
   typed there it sends an empty key, and the chat fails with the proxy's message

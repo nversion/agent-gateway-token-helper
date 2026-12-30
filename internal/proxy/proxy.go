@@ -259,6 +259,10 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication_error", "UNAUTHENTICATED", err.Error())
 		return
 	}
+	// Without this the server takes the rest of the request for itself once
+	// the answer begins. If the gateway answers early, the forwarded request
+	// then breaks off, and the answer with it.
+	_ = http.NewResponseController(w).EnableFullDuplex()
 	p.rp.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tokenKey{}, e.IDToken)))
 }
 

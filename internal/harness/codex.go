@@ -68,13 +68,11 @@ func codexTables(o Options) ([2]string, error) {
 		"base_url = " + str(o.Gateway+"/v1") + "\n" +
 		"wire_api = \"responses\"\n"
 	auth := "[model_providers.gateway.auth]\ncommand = " + str(o.Helper) + "\n"
-	if len(o.Args) > 0 {
-		var args []string
-		for _, a := range o.Args {
-			args = append(args, str(a))
-		}
-		auth += "args = [" + strings.Join(args, ", ") + "]\n"
+	var args []string
+	for _, a := range o.withMarker(codexName).Args {
+		args = append(args, str(a))
 	}
+	auth += "args = [" + strings.Join(args, ", ") + "]\n"
 	auth += fmt.Sprintf("timeout_ms = %d\nrefresh_interval_ms = %d\n", o.Timeout*1000, o.TTL*1000)
 	return [2]string{provider, auth}, bad
 }

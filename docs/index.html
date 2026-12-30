@@ -543,6 +543,15 @@ var AGW = (function () {
     // Shell word for the command snippets.
     function shellWord(v) { return /^[A-Za-z0-9_\/.:=+-]+$/.test(v) ? v : "'" + v.replace(/'/g, "'\\''") + "'"; }
 
+    // The arguments with the marker that names the harness on the sign-in page. id is the
+    // name "agw-token setup" uses. agw-token rejects the flag before MARKER_VERSION.
+    var MARKER_VERSION = "1.2.0";
+    function markedArgs(c, id) { return c.args.concat(["--harness", id]); }
+
+    // The same for a harness that goes through the local proxy. GitHub Copilot and
+    // Antigravity's config.json do without: nobody has checked that they keep the path.
+    function markedProxyURL(c, id) { return c.proxyURL + "/.agw/harness/" + id; }
+
     // ----- Claude Desktop -----
 
     // Returns [key, value] pairs. Every value is a string: Claude Desktop reads integers,
@@ -555,7 +564,7 @@ var AGW = (function () {
             ["inferenceCredentialHelper", c.path[os]]
         ];
         if (os === "windows") { s.push(["inferenceCredentialHelperWindows", c.path.windows]); }
-        if (c.args.length) { s.push(["inferenceCredentialHelperArgs", JSON.stringify(c.args)]); }
+        s.push(["inferenceCredentialHelperArgs", JSON.stringify(markedArgs(c, "claude-desktop"))]);
         s.push(["inferenceCredentialHelperTtlSec", String(c.ttl)]);
         s.push(["inferenceCredentialHelperTimeoutSec", String(c.timeout)]);
         return s;
@@ -640,11 +649,11 @@ var AGW = (function () {
             inferenceProvider: "gateway",
             inferenceGatewayBaseUrl: c.gateway,
             inferenceCredentialKind: "helper-script",
-            inferenceCredentialHelper: c.path.linux
+            inferenceCredentialHelper: c.path.linux,
+            inferenceCredentialHelperArgs: markedArgs(c, "claude-desktop"),
+            inferenceCredentialHelperTtlSec: c.ttl,
+            inferenceCredentialHelperTimeoutSec: c.timeout
         };
-        if (c.args.length) { o.inferenceCredentialHelperArgs = c.args; }
-        o.inferenceCredentialHelperTtlSec = c.ttl;
-        o.inferenceCredentialHelperTimeoutSec = c.timeout;
         return JSON.stringify(o, null, 2) + "\n";
     }
 
@@ -678,7 +687,7 @@ var AGW = (function () {
 
     function helperCommand(c) {
         // The install directory is on PATH, so the bare name works on every platform.
-        return [c.binary].concat(c.args).join(" ");
+        return [c.binary].concat(markedArgs(c, "claude-code")).join(" ");
     }
 
     function genClaudeCodeSettings(c) {
@@ -705,7 +714,7 @@ var AGW = (function () {
     // ----- Codex -----
 
     function genCodex(c, os) {
-        // Codex passes auth.args to the command, so a profile uses the plain binary with --profile.
+        // Codex passes auth.args to the command.
         var cmd = os === "windows"
             ? "'" + c.path.windows + "'"   // literal TOML string keeps the backslashes
             : tomlString(c.path[os]);
@@ -720,7 +729,7 @@ var AGW = (function () {
             "[model_providers.gateway.auth]",
             "command = " + cmd
         ];
-        if (c.args.length) { lines.push("args = [" + c.args.map(tomlString).join(", ") + "]"); }
+        lines.push("args = [" + markedArgs(c, "codex").map(tomlString).join(", ") + "]");
         lines.push("timeout_ms = " + (c.timeout * 1000));
         lines.push("refresh_interval_ms = " + (c.ttl * 1000));
         lines.push("");
@@ -781,7 +790,7 @@ var AGW = (function () {
     function genGeminiEnv(c) {
         return [
             "# Gemini CLI through the local agw-token proxy",
-            "GOOGLE_GEMINI_BASE_URL=" + c.proxyURL,
+            "GOOGLE_GEMINI_BASE_URL=" + markedProxyURL(c, "gemini-cli"),
             "GEMINI_API_KEY=" + KEY_PLACEHOLDER,
             ""
         ].join("\n");
@@ -798,7 +807,7 @@ var AGW = (function () {
     // Antigravity in gateway mode. The CLI runs a command for its bearer token, so
     // agw-token is the helper and no key is stored. Only environment variables take a helper.
     function antigravityHelper(c, os) {
-        return [quoteFor(os)(c.path[os])].concat(c.args).join(" ");
+        return [quoteFor(os)(c.path[os])].concat(markedArgs(c, "antigravity")).join(" ");
     }
 
     function psString(v) { return '"' + v.replace(/[`"$]/g, "`$&") + '"'; }
@@ -824,7 +833,7 @@ var AGW = (function () {
     // may name the key helper, except on Windows, where the CLI ignores it there.
     function genAntigravityAdmin(c, os) {
         return JSON.stringify({
-            gateway: { enabled: true, url: c.gateway, apiKeyHelper: [shellWord(c.path[os])].concat(c.args).join(" ") }
+            gateway: { enabled: true, url: c.gateway, apiKeyHelper: [shellWord(c.path[os])].concat(markedArgs(c, "antigravity")).join(" ") }
         }, null, 2) + "\n";
     }
 
@@ -920,6 +929,11 @@ var AGW = (function () {
         return archive + " from the <a href=\"https://github.com/nversion/agent-gateway-token-helper/releases\">releases page</a> and move the binaries to <code>" + xml(c.dir[os]) + "</code>.";
     }
 
+    // For the files that carry a marker.
+    function versionStep() {
+        return "The file needs agw-token " + MARKER_VERSION + " or later, because it tells agw-token which harness asks for a sign-in. Upgrade agw-token before changing the configuration; <code>agw-token version</code> shows what is installed.";
+    }
+
     function namedBinaryStep(c, os) {
         if (c.provider === "custom") {
             var src = c.path[os], dst = c.namedPath[os];
@@ -993,6 +1007,7 @@ var AGW = (function () {
             content: genClaudeCodeSettings(c),
             steps: compact([
                 installStep(c, "windows"),
+                versionStep(),
                 configStep(c, "windows"),
                 loginStep(c, "windows"),
                 "Merge the keys into <code>" + xml(HOME.windows) + ".claude\\settings.json</code>; create the <code>.claude</code> folder if it is missing. The file belongs to the user, so it needs no administrator rights and no access to <code>SOFTWARE\\Policies\\Claude</code>.",
@@ -1004,6 +1019,7 @@ var AGW = (function () {
             content: genReg(c),
             steps: compact([
                 installStep(c, "windows"),
+                versionStep(),
                 configStep(c, "windows"),
                 loginStep(c, "windows"),
                 c.hive === "HKLM" ? setupStep(c, "windows", "claude-desktop", "system") : null,
@@ -1019,6 +1035,7 @@ var AGW = (function () {
             content: genMobileconfig(c, uuids),
             steps: compact([
                 installStep(c, "macos") + " They are signed and notarized, so there is no Gatekeeper prompt.",
+                versionStep(),
                 configStep(c, "macos"),
                 loginStep(c, "macos"),
                 "Upload the profile to Jamf, Kandji, Mosyle, Intune or another Apple MDM and scope it to the devices (steps per MDM in <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/mdm.md#macos-1\">Deploying with an MDM</a>). It lands in <code>/Library/Managed Preferences/com.anthropic.claudefordesktop.plist</code>.",
@@ -1031,6 +1048,7 @@ var AGW = (function () {
             dest: "The payload of your MDM's custom settings, preference domain com.anthropic.claudefordesktop. Prefer the .mobileconfig above when the MDM accepts one.",
             content: genPlist(c),
             steps: compact([
+                versionStep(),
                 "Same steps as the .mobileconfig; this is only the inner payload for MDMs that ask for a plist and domain, such as Jamf's Application &amp; Custom Settings or Intune's Preference file template.",
                 "For a throwaway test without an MDM or profile, copy it straight into the managed preferences and restart the preferences daemon: <code>sudo cp com.anthropic.claudefordesktop.plist /Library/Managed\\ Preferences/ &amp;&amp; sudo killall cfprefsd</code>. The daemon can overwrite or ignore a hand-placed file, so use the .mobileconfig for anything longer-lived, and <code>sudo rm</code> the file to undo.",
                 "The other way to test without an MDM is the in-app window: Help &gt; Troubleshooting &gt; Enable Developer Mode, then Developer &gt; Configure Third-Party Inference, enter these values and Apply Changes. That writes a local, user-editable configuration instead of a managed one."
@@ -1042,6 +1060,7 @@ var AGW = (function () {
             content: genLinuxManaged(c),
             steps: compact([
                 installStep(c, "linux"),
+                versionStep(),
                 configStep(c, "linux"),
                 loginStep(c, "linux"),
                 setupStep(c, "linux", "claude-desktop", "system"),
@@ -1058,6 +1077,7 @@ var AGW = (function () {
                 content: genClaudeCodeSettings(c),
                 steps: compact([
                     installStep(c, os),
+                    versionStep(),
                     configStep(c, os),
                     loginStep(c, os),
                     // setup does not write the experimental betas switch.
@@ -1071,6 +1091,7 @@ var AGW = (function () {
                     dest: "The project root (shared with the project), or merge mcpServers into " + HOME[os] + ".claude.json for all projects",
                     content: genMcpJSON(c),
                     steps: [
+                        versionStep(),
                         "Claude Code gives the headers helper only 10 seconds, so sign in from a terminal before connecting.",
                         "After a new sign-in, reconnect the server with <code>/mcp</code>."
                     ]
@@ -1086,11 +1107,11 @@ var AGW = (function () {
                 content: genCodex(c, os),
                 steps: compact([
                     installStep(c, os),
+                    versionStep(),
                     configStep(c, os),
                     loginStep(c, os),
                     setupStep(c, os, "codex", "user"),
                     "Merge the tables into your Codex config. The gateway must route the OpenAI Responses API under <code>/v1/responses</code>. An administrator can put the same file in <code>" + (os === "windows" ? "%ProgramData%\\OpenAI\\Codex\\" : "/etc/codex/") + "config.toml</code> as defaults for every user; see <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/mdm.md#deploying-the-codex-settings\">Deploying with an MDM</a>.",
-                    c.args.length ? "<code>auth.args</code> needs a recent Codex release. For an older one, drop the <code>args</code> line and point <code>command</code> at a copy of the binary named <code>" + xml(c.namedBinary) + "</code> (see the Other harnesses tab)." : null,
                     "Don't combine the <code>auth</code> table with <code>env_key</code> or <code>requires_openai_auth</code>."
                 ])
             });
@@ -1148,6 +1169,7 @@ var AGW = (function () {
                 content: genGeminiEnv(c),
                 steps: compact([
                     installStep(c, os),
+                    versionStep(),
                     configStep(c, os),
                     loginStep(c, os),
                     setupStep(c, os, "proxy,gemini-cli", "user", (c.geminiModel ? ["--gemini-model", quoteFor(os)(c.geminiModel)] : []).concat(proxyFlags(c)))
@@ -1180,6 +1202,7 @@ var AGW = (function () {
                 content: genAntigravityEnv(c, os),
                 steps: compact([
                     installStep(c, os),
+                    versionStep(),
                     configStep(c, os),
                     loginStep(c, os),
                     setupStep(c, os, "antigravity", "user"),
@@ -1198,6 +1221,7 @@ var AGW = (function () {
                     dest: adminDir + "admin_settings.json - for every user of the machine, deployed by an administrator",
                     content: genAntigravityAdmin(c, os),
                     steps: compact([
+                        versionStep(),
                         configStep(c, os),
                         setupStep(c, os, "antigravity", "system"),
                         "Use this instead of the environment variables to configure every user. Install it as root: <code>sudo install -d -m 755 " + xml(shellWord(adminDir)) + " &amp;&amp; sudo install -m 644 admin_settings.json " + xml(shellWord(adminDir)) + "</code>. Users cannot override it.",

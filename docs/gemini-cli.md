@@ -34,9 +34,14 @@ you have trusted (see [Folder trust](#folder-trust)):
 
 ```sh
 # GEMINI_API_KEY is the output of agw-token proxy key
-GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:18484
+GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:18484/.agw/harness/gemini-cli
 GEMINI_API_KEY=agw-local-...
 ```
+
+> **Needs agw-token 1.2.0 or later.** The path `/.agw/harness/gemini-cli` tells the proxy
+> which harness asks for a [sign-in](proxy.md#signing-in); an older proxy forwards it to the
+> gateway, which does not know it. Upgrade agw-token, and restart the proxy, before
+> changing the configuration.
 
 And select API-key authentication in `~/.gemini/settings.json`
 (`%USERPROFILE%\.gemini\settings.json`):

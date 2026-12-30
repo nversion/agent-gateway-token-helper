@@ -41,7 +41,7 @@ func codeSystemDir() string {
 // codeSettings renders Claude Code settings. merge asks Claude Code to keep
 // applying the policy Claude Desktop passes to the copy it runs.
 func codeSettings(o Options, goos string, merge bool) ([]byte, error) {
-	helper, err := command(o, goos)
+	helper, err := command(o.withMarker(codeName), goos)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func planCodeUser(o Options) ([]change.Change, error) {
 		return []change.Change{settings, servers}, nil
 	}
 
-	helper, err := command(o, runtime.GOOS)
+	helper, err := command(o.withMarker(codeName), runtime.GOOS)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,6 @@ Windows Registry Editor Version 5.00
 "inferenceCredentialKind"="helper-script"
 "inferenceCredentialHelper"="C:\\Program Files\\Agent Gateway helper\\agw-token.exe"
 "inferenceCredentialHelperWindows"="C:\\Program Files\\Agent Gateway helper\\agw-token.exe"
-"inferenceCredentialHelperArgs"="[\"--profile\",\"work\"]"
+"inferenceCredentialHelperArgs"="[\"--profile\",\"work\",\"--harness\",\"claude-desktop\"]"
 "inferenceCredentialHelperTtlSec"=dword:000000f0
 "inferenceCredentialHelperTimeoutSec"=dword:0000012c

@@ -41,14 +41,14 @@ func planGemini(o Options) ([]change.Change, error) {
 		if err != nil {
 			return nil, err
 		}
-		return geminiEnvSet(o.ProxyURL, key, old)
+		return geminiEnvSet(o.markedProxyURL(geminiName), key, old)
 	}
 	shown, err := settings.Set(nil)
 	if err != nil {
 		return nil, err
 	}
 	settings.Shown = string(shown)
-	if shown, err = geminiEnvSet(o.ProxyURL, hiddenKey, nil); err != nil {
+	if shown, err = geminiEnvSet(o.markedProxyURL(geminiName), hiddenKey, nil); err != nil {
 		return nil, err
 	}
 	env.Shown = string(shown)

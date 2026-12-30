@@ -72,7 +72,7 @@ func landingPage(l *Landing, continuePath, authURL string, opened time.Time, tim
 	seconds := int(landingDelay.Seconds())
 	next := html.EscapeString(continuePath)
 	return page("Sign in",
-		fmt.Sprintf(`<meta http-equiv="refresh" content="%d;url=%s">`, seconds, next),
+		fmt.Sprintf(`<meta http-equiv="refresh" content="%d;url=%s">`, seconds, next)+countdownCSS(seconds),
 		"<h1>Sign in to keep using your AI tools</h1>\n<p>"+text+"</p>\n"+
 			rows(
 				row{"Application", application},
@@ -81,9 +81,30 @@ func landingPage(l *Landing, continuePath, authURL string, opened time.Time, tim
 				row{"Opened", opened.Format("15:04")},
 			)+
 			fmt.Sprintf(`<p class="go"><a class="button" href="%s">Continue to sign in</a>
-<span class="small">Continues automatically in %d seconds</span></p>
+<span class="small">Continues automatically in %s</span></p>
 <p class="small">Did not expect this? Close this tab and nothing is sent. This page is served by agw-token on your own computer and stops working after %s.</p>
-`, next, seconds, describe(timeout)))
+`, next, countdown(seconds), describe(timeout)))
+}
+
+// countdown returns "5 seconds" counting down to 0 without a script: a column
+// with one line per second, behind a window one line high that countdownCSS
+// moves down. Screen readers get the first line only.
+func countdown(seconds int) string {
+	var b strings.Builder
+	_, _ = fmt.Fprintf(&b, `<span class="count" role="img" aria-label="%s"><span>`, describe(time.Duration(seconds)*time.Second))
+	for n := seconds; n > 0; n-- {
+		b.WriteString(describe(time.Duration(n)*time.Second) + "<br>")
+	}
+	b.WriteString("0 seconds</span></span>")
+	return b.String()
+}
+
+func countdownCSS(seconds int) string {
+	const line = 20 // px
+	return fmt.Sprintf(`<style>.count{display:inline-block;height:%[1]dpx;line-height:%[1]dpx;overflow:hidden;vertical-align:bottom;white-space:nowrap}
+.count>span{display:block;animation:count %[2]ds steps(%[2]d) forwards}
+@keyframes count{to{transform:translateY(-%[3]dpx)}}</style>
+`, line, seconds, line*seconds)
 }
 
 // sendResult answers the callback with how the login ended.

@@ -17,9 +17,16 @@ wire_api = "responses"
 [model_providers.gateway.auth]
 command = "/usr/local/bin/agw-token-entra"   # or agw-token-google
 # Windows: command = 'C:\Program Files\Agent Gateway helper\agw-token-entra.exe'
+args = ["--harness", "codex"]
 timeout_ms = 300000
 refresh_interval_ms = 240000
 ```
+
+> **Needs agw-token 1.2.0 or later.** The `--harness` argument tells `agw-token` which harness asks for a
+> sign-in; an older version rejects it. Upgrade agw-token before changing the
+> configuration.
+
+The [sign-in page](configuration.md#how-the-caller-is-named) then names Codex.
 
 `agw-token setup codex` writes these tables for you and keeps the rest of the file; see
 [Setting up harnesses](configuration.md#setting-up-harnesses). An administrator can put
@@ -35,20 +42,18 @@ kept as written. Don't combine the `auth` table with `env_key` or
 
 ## Passing arguments
 
-Recent Codex releases also take `args`, an array of arguments for the command, so the
-plain `agw-token` can select a profile from
+`args` is an array of arguments for the command, so the plain `agw-token` can select a profile from
 [`agw-token.json`](configuration.md#where-settings-come-from) or any other flag:
 
 ```toml
 [model_providers.gateway.auth]
 command = "/usr/local/bin/agw-token"
-args = ["--profile", "work"]
+args = ["--profile", "work", "--harness", "codex"]
 timeout_ms = 300000
 refresh_interval_ms = 240000
 ```
 
-The arguments can instead be `["--provider", "entra", "--tenant", "contoso.onmicrosoft.com"]`.
+The arguments can instead start with
+`"--provider", "entra", "--tenant", "contoso.onmicrosoft.com"`.
 Codex runs the command directly, not through a shell, so each argument is one array
-element. For a Codex release without `args`, drop the line and point `command` at
-`agw-token-entra`, `agw-token-google` or a
-[binary named for the profile](configuration.md#executable-name).
+element.

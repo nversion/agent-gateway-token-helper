@@ -35,19 +35,25 @@ Set two environment variables. In `~/.zshrc` (zsh, the macOS default) or `~/.bas
 
 ```sh
 export AGY_LLM_GATEWAY_URL=https://gateway.example.com
-export AGY_LLM_GATEWAY_API_KEY_HELPER=agw-token
+export AGY_LLM_GATEWAY_API_KEY_HELPER="agw-token --harness antigravity"
 ```
 
 On Windows, as user environment variables, from PowerShell:
 
 ```powershell
 [Environment]::SetEnvironmentVariable("AGY_LLM_GATEWAY_URL", "https://gateway.example.com", "User")
-[Environment]::SetEnvironmentVariable("AGY_LLM_GATEWAY_API_KEY_HELPER", "agw-token", "User")
+[Environment]::SetEnvironmentVariable("AGY_LLM_GATEWAY_API_KEY_HELPER", "agw-token --harness antigravity", "User")
 ```
+
+> **Needs agw-token 1.2.0 or later.** `--harness` tells `agw-token` which harness asks for a
+> sign-in; an older version rejects it. Upgrade agw-token before changing the
+> configuration.
+>
+> The [sign-in page](configuration.md#how-the-caller-is-named) then names Antigravity.
 
 - `AGY_LLM_GATEWAY_API_KEY_HELPER` is a shell command. `agy` sends what it prints as
   `Authorization: Bearer`. Add the flags that select your profile, as in
-  `"agw-token --profile work"`, or use a
+  `"agw-token --profile work --harness antigravity"`, or use a
   [binary named after the profile or provider](configuration.md#executable-name).
 - The models come from the gateway: `agy` reads its model list, so what people can
   use is decided in one place. See [Models](#models).
@@ -121,6 +127,10 @@ point the file at the proxy:
    }
    ```
 
+   The URL has no [marker](proxy.md#signing-in) with the harness's name, because nobody has
+   checked yet that Antigravity keeps a path in it. The proxy goes by the `User-Agent`
+   instead.
+
 ## Deploying to every user
 
 An administrator can deploy the gateway for every user of a machine in
@@ -137,7 +147,7 @@ An administrator can deploy the gateway for every user of a machine in
   "gateway": {
     "enabled": true,
     "url": "https://gateway.example.com",
-    "apiKeyHelper": "/usr/local/bin/agw-token"
+    "apiKeyHelper": "/usr/local/bin/agw-token --harness antigravity"
   }
 }
 ```

@@ -7,6 +7,6 @@ wire_api = "responses"
 
 [model_providers.gateway.auth]
 command = 'C:\Program Files\Agent Gateway helper\agw-token.exe'
-args = ["--profile", "work"]
+args = ["--profile", "work", "--harness", "codex"]
 timeout_ms = 300000
 refresh_interval_ms = 240000

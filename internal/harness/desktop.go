@@ -38,25 +38,21 @@ func desktopUnsupported(system bool) error {
 
 // desktopValues are the registry values for Windows.
 func desktopValues(o Options) ([]change.Value, error) {
+	args, err := marshal(o.withMarker(desktopName).Args, "")
+	if err != nil {
+		return nil, err
+	}
 	str := func(name, v string) change.Value { return change.Value{Name: name, Str: v} }
-	out := []change.Value{
+	return []change.Value{
 		str("inferenceProvider", "gateway"),
 		str("inferenceGatewayBaseUrl", o.Gateway),
 		str("inferenceCredentialKind", "helper-script"),
 		str("inferenceCredentialHelper", o.Helper),
 		str("inferenceCredentialHelperWindows", o.Helper),
-	}
-	if len(o.Args) > 0 {
-		args, err := marshal(o.Args, "")
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, str("inferenceCredentialHelperArgs", strings.TrimSpace(string(args))))
-	}
-	return append(out,
-		change.Value{Name: "inferenceCredentialHelperTtlSec", Int: uint32(o.TTL), IsInt: true},
-		change.Value{Name: "inferenceCredentialHelperTimeoutSec", Int: uint32(o.Timeout), IsInt: true},
-	), nil
+		str("inferenceCredentialHelperArgs", strings.TrimSpace(string(args))),
+		{Name: "inferenceCredentialHelperTtlSec", Int: uint32(o.TTL), IsInt: true},
+		{Name: "inferenceCredentialHelperTimeoutSec", Int: uint32(o.Timeout), IsInt: true},
+	}, nil
 }
 
 // desktopSet puts the settings into managed-settings.json, which takes real
@@ -67,11 +63,9 @@ func desktopSet(o Options, data []byte) ([]byte, error) {
 		"inferenceGatewayBaseUrl":             o.Gateway,
 		"inferenceCredentialKind":             "helper-script",
 		"inferenceCredentialHelper":           o.Helper,
+		"inferenceCredentialHelperArgs":       o.withMarker(desktopName).Args,
 		"inferenceCredentialHelperTtlSec":     o.TTL,
 		"inferenceCredentialHelperTimeoutSec": o.Timeout,
-	}
-	if len(o.Args) > 0 {
-		set["inferenceCredentialHelperArgs"] = o.Args
 	}
 	var err error
 	for _, k := range desktopKeys {

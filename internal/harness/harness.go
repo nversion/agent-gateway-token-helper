@@ -16,6 +16,7 @@ import (
 
 	"github.com/nversion/agent-gateway-token-helper/internal/autostart"
 	"github.com/nversion/agent-gateway-token-helper/internal/change"
+	"github.com/nversion/agent-gateway-token-helper/internal/proxy"
 )
 
 // Options are the values the harness files are made from. To plan a removal
@@ -66,6 +67,29 @@ func (o Options) key() (string, error) {
 	return k, err
 }
 
+// withMarker returns a copy of o whose helper command says that the harness id
+// runs it, for the sign-in page. agw-token rejects the flag before 1.2.0.
+func (o Options) withMarker(id string) Options {
+	o.Args = slices.Concat(o.Args, []string{"--harness", id})
+	return o
+}
+
+// markedProxyURL is ProxyURL with the marker for the harness id, which the
+// proxy takes out again. Copilot does not use it: nobody has checked that it
+// keeps a path in its base URL.
+func (o Options) markedProxyURL(id string) string {
+	return o.ProxyURL + proxy.HarnessPrefix + id
+}
+
+// Names of the harnesses that carry a marker, which is the same text.
+const (
+	desktopName     = "claude-desktop"
+	codeName        = "claude-code"
+	codexName       = "codex"
+	antigravityName = "antigravity"
+	geminiName      = "gemini-cli"
+)
+
 // Harness is one AI tool, or the local proxy.
 type Harness struct {
 	Name string
@@ -80,14 +104,14 @@ type Harness struct {
 
 // All lists the harnesses in the order they are configured.
 var All = []Harness{
-	{Name: "claude-desktop", Unsupported: desktopUnsupported, Plan: planDesktop},
-	{Name: "claude-code", Unsupported: codeUnsupported, Plan: planCode},
-	{Name: "codex", Unsupported: codexUnsupported, Plan: planCodex},
-	{Name: "antigravity", Unsupported: antigravityUnsupported, Plan: planAntigravity, Notes: antigravityNotes},
+	{Name: desktopName, Unsupported: desktopUnsupported, Plan: planDesktop},
+	{Name: codeName, Unsupported: codeUnsupported, Plan: planCode},
+	{Name: codexName, Unsupported: codexUnsupported, Plan: planCodex},
+	{Name: antigravityName, Unsupported: antigravityUnsupported, Plan: planAntigravity, Notes: antigravityNotes},
 	// Before the harnesses that go through it.
 	{Name: "proxy", Unsupported: proxyUnsupported, Plan: planProxy},
 	{Name: "copilot", Unsupported: perUserOnly, Plan: planCopilot, Notes: proxyNotes},
-	{Name: "gemini-cli", Unsupported: perUserOnly, Plan: planGemini, Notes: geminiNotes},
+	{Name: geminiName, Unsupported: perUserOnly, Plan: planGemini, Notes: geminiNotes},
 }
 
 // Site is where the setup guides and the generator are.

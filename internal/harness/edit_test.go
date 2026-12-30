@@ -119,12 +119,12 @@ func TestSharedFilesMatchGenerator(t *testing.T) {
 			t.Fatal(err)
 		}
 		compare(t, string(got), golden(t, name, "gemini", "linux", "settings.json"))
-		if got, err = geminiEnvSet(o.ProxyURL, "REPLACE-WITH-agw-token-proxy-key", nil); err != nil {
+		if got, err = geminiEnvSet(o.markedProxyURL(geminiName), "REPLACE-WITH-agw-token-proxy-key", nil); err != nil {
 			t.Fatal(err)
 		}
 		compare(t, string(got), golden(t, name, "gemini", "linux", ".env"))
 
-		helper, err := command(o, "linux")
+		helper, err := command(o.withMarker(antigravityName), "linux")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -398,5 +398,124 @@ func TestUserFiles(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(left, want) {
 		t.Errorf("left behind: %q, want %q", left, want)
+	}
+}
+
+// oldFiles are what setup wrote before it added the marker, by harness.
+var oldFiles = map[string]map[string]string{
+	codeName: {
+		".claude/settings.json": `{"apiKeyHelper": "/opt/agw/bin/agw-token --profile work", "env": {"ANTHROPIC_BASE_URL": "https://agw.example.com", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "240000"}}`,
+		".claude.json":          `{"mcpServers": {"gateway": {"type": "http", "url": "https://agw.example.com/mcp", "headersHelper": "/opt/agw/bin/agw-token --profile work --output headers"}}}`,
+	},
+	codexName: {
+		".codex/config.toml": "model_provider = \"gateway\"\n\n[model_providers.gateway]\nname = \"Agent Gateway\"\nbase_url = \"https://agw.example.com/v1\"\nwire_api = \"responses\"\n\n" +
+			"[model_providers.gateway.auth]\ncommand = \"/opt/agw/bin/agw-token\"\ntimeout_ms = 300000\nrefresh_interval_ms = 240000\n",
+	},
+	antigravityName: {
+		".zshrc": blockStart + "\nexport " + antigravityURL + "=https://agw.example.com\nexport " + antigravityHelper + "=/opt/agw/bin/agw-token\n" + blockEnd + "\n",
+	},
+	geminiName: {
+		".gemini/settings.json": `{"security": {"auth": {"selectedType": "gemini-api-key"}}, "privacy": {"usageStatisticsEnabled": false}}`,
+		".gemini/.env":          geminiComment + "\nGOOGLE_GEMINI_BASE_URL=http://127.0.0.1:18484\nGEMINI_API_KEY=agw-local-TEST\n",
+	},
+}
+
+// A file from before the marker is updated in place, and is still ours to
+// remove without having been updated.
+func TestUpgradeAddsMarker(t *testing.T) {
+	o := testOptions()
+	o.Args = []string{"--profile", "work"}
+	o.MCPURL = "https://agw.example.com/mcp"
+	for _, h := range All {
+		files := oldFiles[h.Name]
+		if files == nil || (h.Name == antigravityName && runtime.GOOS == "windows") {
+			continue
+		}
+		plan := func(t *testing.T, remove bool) []change.Change {
+			t.Helper()
+			home := testHome(t)
+			for name, data := range files {
+				p := filepath.Join(home, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			po := o
+			if remove {
+				po = Options{Remove: true}
+			}
+			changes, err := h.Plan(po)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return changes
+		}
+		t.Run(h.Name+" update", func(t *testing.T) {
+			marker := "harness " + h.Name
+			switch h.Name {
+			case codexName:
+				marker = `args = ["--profile", "work", "--harness", "codex"]`
+			case geminiName:
+				marker = "/.agw/harness/gemini-cli"
+			}
+			for _, c := range plan(t, false) {
+				if err := c.Apply(); err != nil {
+					t.Fatal(err)
+				}
+				data, err := os.ReadFile(c.Target())
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := string(data)
+				if h.Name == geminiName && strings.HasSuffix(c.Target(), "settings.json") {
+					continue
+				}
+				if strings.Count(got, marker) != 1 || strings.Count(got, "https://agw.example.com")+strings.Count(got, "GOOGLE_GEMINI_BASE_URL") != 1 {
+					t.Errorf("%s: want one entry with %q:\n%s", c.Target(), marker, got)
+				}
+			}
+		})
+		t.Run(h.Name+" remove", func(t *testing.T) {
+			for _, c := range plan(t, true) {
+				if err := c.Remove(); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := c.Installed(); ok || err != nil {
+					t.Errorf("%s: still installed, %v", c.Target(), err)
+				}
+				data, err := os.ReadFile(c.Target())
+				if err == nil && (strings.Contains(string(data), "agw-token") || strings.Contains(string(data), "agw-local-")) {
+					t.Errorf("%s: left behind:\n%s", c.Target(), data)
+				}
+			}
+		})
+	}
+
+	// Claude Desktop's file and the machine-wide Antigravity file.
+	old, err := desktopSet(o, []byte(`{"inferenceCredentialHelper": "/opt/agw/bin/agw-token", "inferenceProvider": "gateway"}`))
+	if err != nil || strings.Count(string(old), "claude-desktop") != 1 {
+		t.Errorf("desktop: %v\n%s", err, old)
+	}
+	for name, c := range map[string]struct {
+		data  string
+		unset edit
+	}{
+		"desktop": {`{"inferenceProvider": "gateway", "inferenceCredentialHelper": "/opt/agw/bin/agw-token"}`, desktopUnset},
+		"admin":   {`{"gateway": {"enabled": true, "url": "https://x", "apiKeyHelper": "/opt/agw/bin/agw-token"}}`, antigravityAdminUnset},
+	} {
+		if got, err := c.unset([]byte(c.data)); err != nil || strings.Contains(string(got), "agw-token") {
+			t.Errorf("%s: %s, %v", name, got, err)
+		}
+	}
+}
+
+func TestWithMarkerCopies(t *testing.T) {
+	o := Options{Args: append(make([]string, 0, 8), "--profile", "work")}
+	a, b := o.withMarker("a"), o.withMarker("b")
+	if len(o.Args) != 2 || a.Args[3] != "a" || b.Args[3] != "b" {
+		t.Errorf("shared arguments: %q %q %q", o.Args, a.Args, b.Args)
 	}
 }

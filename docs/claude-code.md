@@ -11,7 +11,7 @@ set `ANTHROPIC_BASE_URL` to the gateway and `apiKeyHelper` to the helper command
 
 ```json
 {
-  "apiKeyHelper": "agw-token-google",
+  "apiKeyHelper": "agw-token-google --harness claude-code",
   "env": {
     "ANTHROPIC_BASE_URL": "https://agw.example.com",
     "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "240000"
@@ -19,8 +19,15 @@ set `ANTHROPIC_BASE_URL` to the gateway and `apiKeyHelper` to the helper command
 }
 ```
 
-Use `agw-token-entra` for Entra ID, or `agw-token --profile work` for a profile from
-[`agw-token.json`](configuration.md#where-settings-come-from).
+Use `agw-token-entra` for Entra ID, or `agw-token --profile work --harness claude-code` for
+a profile from [`agw-token.json`](configuration.md#where-settings-come-from).
+
+> **Needs agw-token 1.2.0 or later.** `--harness` tells `agw-token` which harness asks for a
+> sign-in; an older version rejects it. Upgrade agw-token before changing the
+> configuration.
+>
+> The sign-in page then says "Claude Code needs a new token"; see
+> [How the caller is named](configuration.md#how-the-caller-is-named).
 
 Claude Code reuses the printed token for `CLAUDE_CODE_API_KEY_HELPER_TTL_MS`. The 4
 minutes above stay under the 5 minutes of validity `agw-token` guarantees by default
@@ -51,7 +58,7 @@ project's entry; `claude mcp add-json --scope local` can create those. See Claud
     "gateway": {
       "type": "http",
       "url": "https://agw.example.com/mcp",
-      "headersHelper": "agw-token --profile work --output headers"
+      "headersHelper": "agw-token --profile work --harness claude-code --output headers"
     }
   }
 }

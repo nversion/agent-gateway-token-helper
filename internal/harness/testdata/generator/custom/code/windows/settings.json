@@ -1,5 +1,5 @@
 {
-  "apiKeyHelper": "agw-token --profile work",
+  "apiKeyHelper": "agw-token --profile work --harness claude-code",
   "env": {
     "ANTHROPIC_BASE_URL": "https://agw.example.com",
     "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "240000"

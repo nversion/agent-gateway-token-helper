@@ -55,7 +55,7 @@ func antigravityUnsupported(system bool) error {
 // planAntigravity edits the machine-wide file, or sets environment variables
 // in the user's shell profile: the user's own config.json takes no helper.
 func planAntigravity(o Options) ([]change.Change, error) {
-	helper, err := command(o, runtime.GOOS)
+	helper, err := command(o.withMarker(antigravityName), runtime.GOOS)
 	if err != nil {
 		return nil, err
 	}

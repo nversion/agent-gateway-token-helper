@@ -195,7 +195,11 @@ agw-token setup copilot --user --copilot-model claude-sonnet-5
   when a new version supports more.
 - A harness in the list that cannot be configured this way is an error, and nothing is
   written.
-- Running it again changes only what differs, so run it after every upgrade.
+- Running it again changes only what differs, so run it after every upgrade. After an
+  upgrade to 1.2.0 this adds the marker that lets the
+  [sign-in page](configuration.md#how-the-caller-is-named) name the harness. When you deploy
+  the files yourself, upgrade agw-token on every device first: an older version rejects
+  `--harness`, and the harness then gets no token.
 - `--dry-run` shows what it would write, and `--remove` takes it out again.
 - `--system` settings make no user sign in. Each user signs in when a harness first runs
   the helper.
@@ -220,7 +224,7 @@ It runs `agw-token setup <list> --system` at the end of the install, or of an up
   ordinary prompt Windows leaves the property out after asking for administrator rights.
   It is also ignored on a repair.
 - **It is not remembered.** An upgrade without it leaves the settings as they are, which
-  is fine unless the new version writes something new.
+  is fine unless the new version writes something new, as 1.2.0 does.
 - **Uninstalling removes the settings,** also when they were written by running the
   command. An MDM that upgrades by uninstalling the old version has to pass the property
   every time.
@@ -460,7 +464,7 @@ environment variables on Windows. To deploy them yourself:
 
 **macOS:** place the file at
 `/Library/Application Support/Antigravity/admin_settings.json`, owned by root and
-world-readable, with the helper's full path (`/usr/local/bin/agw-token`). Deploy it
+world-readable, with the helper's full path (`/usr/local/bin/agw-token --harness antigravity`). Deploy it
 with a Jamf policy script or an Intune shell script under **Devices > macOS > Scripts**.
 Tested with Antigravity CLI 1.6.5 and the VS Code extension 1.14.0.
 
@@ -470,7 +474,7 @@ configuration management. Not tested.
 **Windows:** Antigravity CLI 1.6.5 ignores the key helper in
 `%ProgramData%\Antigravity\admin_settings.json`, so set two machine environment
 variables instead: `AGY_LLM_GATEWAY_URL` with the gateway's URL and
-`AGY_LLM_GATEWAY_API_KEY_HELPER` with the quoted full path of `agw-token.exe`. Use Group
+`AGY_LLM_GATEWAY_API_KEY_HELPER` with the quoted full path of `agw-token.exe`, followed by `--harness antigravity`. Use Group
 Policy Preferences under **Computer Configuration > Preferences > Windows Settings >
 Environment**, or an Intune PowerShell script in the system context that calls
 `[Environment]::SetEnvironmentVariable(name, value, "Machine")`. Users sign out and in

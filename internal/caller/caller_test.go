@@ -1,6 +1,7 @@
 package caller
 
 import (
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -133,6 +134,9 @@ func TestAncestors(t *testing.T) {
 	case "linux", "darwin", "windows":
 	default:
 		t.Skip("no reader for " + runtime.GOOS)
+	}
+	if os.Getppid() <= 1 {
+		t.Skip("started by process 1, as in a container, which is not looked at")
 	}
 	procs := Ancestors(8)
 	if len(procs) == 0 || len(procs) > 8 {

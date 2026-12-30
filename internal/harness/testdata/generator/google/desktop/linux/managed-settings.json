@@ -3,6 +3,10 @@
   "inferenceGatewayBaseUrl": "https://agw.example.com",
   "inferenceCredentialKind": "helper-script",
   "inferenceCredentialHelper": "/opt/agw/bin/agw-token-google",
+  "inferenceCredentialHelperArgs": [
+    "--harness",
+    "claude-desktop"
+  ],
   "inferenceCredentialHelperTtlSec": 1800,
   "inferenceCredentialHelperTimeoutSec": 300
 }

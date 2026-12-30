@@ -30,7 +30,7 @@ func TestSetupReadOnly(t *testing.T) {
 		return cmd.ProcessState.ExitCode(), string(out)
 	}
 	code, out := setup("--dry-run")
-	if code != 0 || !strings.Contains(out, "50-agw-token.json") || !strings.Contains(out, "agw-token-entra") {
+	if code != 0 || !strings.Contains(out, "50-agw-token.json") || !strings.Contains(out, "agw-token-entra") || !strings.Contains(out, "--harness claude-code") {
 		t.Errorf("--dry-run: exit %d\n%s", code, out)
 	}
 	// This gateway is not configured on any real machine.
@@ -85,6 +85,17 @@ func TestSetupUser(t *testing.T) {
 	}
 	if code, out := setup(settings...); code != 0 || strings.Count(out, "updated ") != strings.Count(list, ",")+3 {
 		t.Fatalf("setup: exit %d\n%s", code, out)
+	}
+	for name, marker := range map[string]string{
+		".claude/settings.json": "--harness claude-code\"",
+		".claude.json":          "--harness claude-code --output headers\"",
+		".codex/config.toml":    `"--harness", "codex"]`,
+		".gemini/.env":          "http://127.0.0.1:18484/.agw/harness/gemini-cli\n",
+	} {
+		got, err := os.ReadFile(filepath.Join(home, filepath.FromSlash(name)))
+		if err != nil || !strings.Contains(string(got), marker) {
+			t.Errorf("%s lacks %s: %v\n%s", name, marker, err, got)
+		}
 	}
 	if code, out := setup(append(settings, "--check")...); code != 0 {
 		t.Errorf("--check after: exit %d\n%s", code, out)

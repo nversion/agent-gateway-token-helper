@@ -73,7 +73,10 @@ agw-token setup claude-code,codex --provider entra --gateway https://gateway.exa
 Copilot and Gemini CLI go through the [local proxy](proxy.md) and get its key, which
 differs per user. Add `proxy` to the list to start it at login.
 
-- Running it again changes only what differs, so run it after every upgrade.
+- Running it again changes only what differs, so run it after every upgrade. After an
+  upgrade to 1.2.0 this adds the marker that lets the
+  [sign-in page](#how-the-caller-is-named) name the harness. Upgrade agw-token before
+  changing the configuration by hand: an older version rejects `--harness`.
 - `--dry-run` shows what would be written. `--check` writes nothing and exits 1 if
   anything differs, for example as an Intune detection script. Neither needs
   administrator rights.

@@ -59,7 +59,7 @@ func planAntigravity(o Options) ([]change.Change, error) {
 		c.Key = `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`
 	}
 	if !o.Remove {
-		helper, err := command(o, "windows")
+		helper, err := command(o.withMarker(antigravityName), "windows")
 		if err != nil {
 			return nil, err
 		}
