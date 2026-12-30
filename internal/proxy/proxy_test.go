@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nversion/agent-gateway-token-helper/internal/config"
+	"github.com/nversion/agent-gateway-token-helper/internal/login"
 	"github.com/nversion/agent-gateway-token-helper/internal/oidctest"
 	"github.com/nversion/agent-gateway-token-helper/internal/store"
 	"github.com/nversion/agent-gateway-token-helper/internal/tokens"
@@ -43,9 +44,13 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// follow plays a browser that is already signed in: the fake provider
-// redirects straight to the loopback callback.
+// follow plays a browser that is already signed in: it continues from the
+// landing page, and the fake provider redirects straight to the loopback
+// callback.
 func follow(u string) {
+	if strings.Contains(u, "/.agw/start/") {
+		u += login.ContinueSuffix
+	}
 	resp, err := http.Get(u)
 	if err == nil {
 		_ = resp.Body.Close()
@@ -620,7 +625,7 @@ func TestLoadOrCreateKey(t *testing.T) {
 	}
 	wg.Wait()
 	for _, k := range keys {
-		if k != keys[0] || !strings.HasPrefix(k, keyPrefix) || len(k) < len(keyPrefix)+20 {
+		if k != keys[0] || !strings.HasPrefix(k, KeyPrefix) || len(k) < len(KeyPrefix)+20 {
 			t.Fatalf("keys %q", keys)
 		}
 	}

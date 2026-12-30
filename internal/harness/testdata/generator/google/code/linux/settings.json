@@ -1,0 +1,7 @@
+{
+  "apiKeyHelper": "agw-token-google --harness claude-code",
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://agw.example.com",
+    "CLAUDE_CODE_API_KEY_HELPER_TTL_MS": "1800000"
+  }
+}

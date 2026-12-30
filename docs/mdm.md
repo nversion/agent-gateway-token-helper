@@ -9,14 +9,15 @@ Desktop afterwards. The per-harness guides explain what the files contain; the
 Deploy in this order, so users open Claude Desktop for the first time and land in the
 gateway configuration:
 
-1. The helper installer: the `.msi` or `.pkg` from the
-   [releases page](https://github.com/nversion/agent-gateway-token-helper/releases),
-   plus an optional machine-wide `agw-token.json`, and for harnesses that need it, the
-   [local proxy at login](#starting-the-proxy-at-login).
-2. The Claude Desktop managed settings: the `.reg`, `.mobileconfig` or `.plist` from
-   the [Claude Desktop guide](claude-desktop.md).
-3. The network allowances below.
-4. Claude Desktop itself, following Anthropic's
+1. A machine-wide `agw-token.json` with the gateway and provider, in the helper's
+   [install directory](#deploying-the-helper).
+2. The helper installer: the `.msi` or `.pkg` from the
+   [releases page](https://github.com/nversion/agent-gateway-token-helper/releases).
+3. The harness settings, with [`agw-token setup`](#configuring-the-harnesses). The
+   installer can run it. Claude Desktop on macOS needs a
+   [configuration profile](#macos-1) instead.
+4. The network allowances below.
+5. Claude Desktop itself, following Anthropic's
    [Deploy with MDM](https://claude.com/docs/third-party/claude-desktop/mdm) page.
 
 ## Network: Claude Desktop downloads Claude Code
@@ -155,13 +156,11 @@ root and world-readable.
 Extract the tarball into `/usr/local/bin` with your configuration management, or build a
 distribution package from it. There is no signed package.
 
-## Starting the proxy at login
+## Configuring the harnesses
 
-Harnesses that only take a static API key, such as [GitHub Copilot](copilot.md) and
-[Gemini CLI](gemini-cli.md), go through the [local proxy](proxy.md). Each user can turn
-it on with `agw-token proxy install`. To turn it on for every user of a device instead,
-deploy a machine-wide start-at-login entry together with a machine-wide `agw-token.json`
-that sets `gateway`:
+[`agw-token setup`](configuration.md#setting-up-harnesses) writes the harness settings
+described in the rest of this page. With `--system` it configures every user of the
+device and reads the gateway and provider from the machine-wide `agw-token.json`:
 
 ```json
 {
@@ -174,6 +173,116 @@ that sets `gateway`:
   }
 }
 ```
+
+```sh
+# As root or SYSTEM, once per device
+agw-token setup claude-desktop,claude-code,codex,proxy --system
+
+# As each user, for the harnesses whose settings hold the user's own key
+agw-token setup copilot --user --copilot-model claude-sonnet-5
+```
+
+| Harness | `--system` on Windows | macOS | Linux |
+|---|---|---|---|
+| `claude-desktop` | Yes | No, use a [configuration profile](#macos-1) | Yes |
+| `claude-code` | Yes, users cannot override it | Yes | Yes |
+| `codex` | Yes, as defaults a user can override | Yes | Yes |
+| `antigravity` | Yes | Yes, but the [desktop app stops working](#deploying-the-antigravity-settings) | The same |
+| `proxy` | Yes | Yes | Yes |
+| `copilot`, `gemini-cli` | No, run it [as each user](#deploying-the-copilot-settings) | No | No |
+
+- Name the harnesses rather than using `all`: `all` includes `antigravity`, and grows
+  when a new version supports more.
+- A harness in the list that cannot be configured this way is an error, and nothing is
+  written.
+- Running it again changes only what differs, so run it after every upgrade. After an
+  upgrade to 1.2.0 this adds the marker that lets the
+  [sign-in page](configuration.md#how-the-caller-is-named) name the harness. When you deploy
+  the files yourself, upgrade agw-token on every device first: an older version rejects
+  `--harness`, and the harness then gets no token.
+- `--dry-run` shows what it would write, and `--remove` takes it out again.
+- `--system` settings make no user sign in. Each user signs in when a harness first runs
+  the helper.
+
+### From the Windows installer
+
+Give the `.msi` the list in the public property `AGW_SETUP`:
+
+```bat
+msiexec /i agw-token-1.2.3-windows-amd64.msi AGW_SETUP=claude-desktop,claude-code,codex,proxy /qn
+```
+
+It runs `agw-token setup <list> --system` at the end of the install, or of an upgrade.
+
+- **Put `agw-token.json` in `C:\Program Files\Agent Gateway helper` first,** creating the
+  folder if needed. Without a gateway the setup fails.
+- **A failed setup fails the install** with error 1603, and Windows undoes it: a first
+  install leaves nothing behind, and a failed upgrade keeps the old version and its
+  settings. The installer log does not say why. To find out, install without the
+  property and run `agw-token setup <list> --system` from an elevated prompt.
+- **Run `msiexec` as SYSTEM, as an MDM does, or from an elevated prompt.** From an
+  ordinary prompt Windows leaves the property out after asking for administrator rights.
+  It is also ignored on a repair.
+- **It is not remembered.** An upgrade without it leaves the settings as they are, which
+  is fine unless the new version writes something new, as 1.2.0 does.
+- **Uninstalling removes the settings,** also when they were written by running the
+  command. An MDM that upgrades by uninstalling the old version has to pass the property
+  every time.
+- Use either `proxy` in this list or [`AGW_PROXY_AUTOSTART=1`](#proxy-at-login-on-windows),
+  not both.
+
+### From the macOS installer
+
+A `.pkg` takes no options, so it reads the list from a preference: the key `setup` in the
+domain `dk.nversion.agw-token`. Deliver it before the package, in a configuration
+profile (Jamf's **Application & Custom Settings**, Intune's **Preference file**) with this
+content:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>setup</key>
+	<string>claude-code,codex,proxy</string>
+</dict>
+</plist>
+```
+
+Without an MDM profile, `sudo defaults write /Library/Preferences/dk.nversion.agw-token
+setup claude-code,codex,proxy` does the same. The package then runs
+`agw-token setup <list> --system` at every install and upgrade. `agw-token.json` has to be
+in `/usr/local/bin` by then. If the setup fails, the installer reports a failure but the
+helper stays installed; `/var/log/install.log` has the message. An MDM that deploys the
+package from a script can run `/usr/local/bin/agw-token setup <list> --system` after
+`installer` instead.
+
+### Checking and repairing with Intune
+
+`--check` changes nothing and exits 1 when something differs, which is what an Intune
+[remediation](https://learn.microsoft.com/en-us/intune/intune-service/fundamentals/remediations)
+expects from its detection script. Run both in the system context, in 64-bit PowerShell:
+
+```powershell
+# Detection
+& "C:\Program Files\Agent Gateway helper\agw-token.exe" setup claude-desktop,claude-code,codex --system --check
+exit $LASTEXITCODE
+```
+
+```powershell
+# Remediation
+& "C:\Program Files\Agent Gateway helper\agw-token.exe" setup claude-desktop,claude-code,codex --system
+exit $LASTEXITCODE
+```
+
+## Starting the proxy at login
+
+Harnesses that only take a static API key, such as [GitHub Copilot](copilot.md) and
+[Gemini CLI](gemini-cli.md), go through the [local proxy](proxy.md). Each user can turn
+it on with `agw-token proxy install`. To turn it on for every user of a device instead,
+run `agw-token setup proxy --system`, or deploy the entry it writes yourself as below,
+together with a machine-wide `agw-token.json` that sets `gateway`
+([example](#configuring-the-harnesses)).
 
 The entry runs `agw-token proxy --tray`, which exits at once and shows nothing for users
 with no `gateway` configured, so it is harmless on devices or accounts that do not use
@@ -200,8 +309,8 @@ that registry value as a string with that command.
 
 ### Proxy at login on macOS
 
-The `.pkg` has no install options, so deploy a LaunchAgent with your MDM's file or script
-feature, as `/Library/LaunchAgents/dk.nversion.agw-token.proxy.plist`, owned by
+Use `agw-token setup proxy --system`, or deploy a LaunchAgent with your MDM's file or
+script feature, as `/Library/LaunchAgents/dk.nversion.agw-token.proxy.plist`, owned by
 `root:wheel` with mode `644`:
 
 ```xml
@@ -255,6 +364,9 @@ A user's own `~/.config/autostart` file of the same name, written by
 `agw-token proxy install`, takes precedence over it.
 
 ## Deploying the Claude Desktop settings
+
+On Windows and Linux `agw-token setup claude-desktop --system` writes these settings. On
+macOS, or to manage them with your own tools, deploy the files.
 
 The [Claude Desktop guide](claude-desktop.md) and the
 [setup generator](https://agw-token.nversion.dk/) give you a `.reg` file for Windows, a
@@ -313,30 +425,25 @@ by anyone else, or Claude Desktop ignores them.
 
 ## Deploying the Codex settings
 
-Codex has an administrator layer for its settings: `managed_config.toml` holds defaults
-that Codex merges above each user's `config.toml` at every launch, so the
-[Codex guide](codex.md)'s `config.toml` goes into that file unchanged. Users can still
-change the values during a session, and they come back at the next start. OpenAI's
+`agw-token setup codex --system` adds the gateway to Codex's system `config.toml` and
+keeps the rest of the file. To deploy it yourself, put the [Codex guide](codex.md)'s
+`config.toml` there unchanged, writable by administrators only:
+
+| System | File |
+|---|---|
+| macOS, Linux | `/etc/codex/config.toml` |
+| Windows | `%ProgramData%\OpenAI\Codex\config.toml` |
+
+These are defaults: a user's own `config.toml` and the command line win over them, so a
+user who has chosen another `model_provider` keeps it. Tested on Windows with Codex
+0.180.0.
+
+Don't use `managed_config.toml` for this. OpenAI calls it legacy in its
 [Managed configuration](https://learn.chatgpt.com/docs/enterprise/managed-configuration)
-page documents the layer; `requirements.toml`, the enforced counterpart, is for
-restricting settings and is not needed to point Codex at the gateway.
+page, and Codex on Windows has ignored it
+[since August 2026](https://github.com/openai/codex/pull/38947).
 
-**macOS and Linux:** place the file at `/etc/codex/managed_config.toml`, owned by root.
-Deploy it with a Jamf policy script, an Intune shell script under **Devices > macOS >
-Scripts**, or your configuration management. On macOS the same content can go in a
-configuration profile instead, which wins over the file: the preference domain is
-`com.openai.codex` and the key `config_toml_base64` holds the TOML encoded as base64 on
-one line, produced with `base64 -i config.toml | tr -d '\n'`. Deliver that key the same
-way as the [Claude Desktop profile](#macos-1), for example through Jamf's
-**Application & Custom Settings** or Intune's **Preference file** template with that
-domain and a plist holding the one key.
-
-**Windows:** Codex has no machine-wide location for managed defaults. It reads
-`%USERPROFILE%\.codex\managed_config.toml` for each user, so deploy the file in the
-user context: an Intune PowerShell script assigned to users, or a Group Policy
-Preferences **Files** item under **User Configuration** that copies it from a share.
-
-Codex reads the managed layer at startup, so users restart it after a change.
+Codex reads the settings at startup, so users restart it after a change.
 
 ## Deploying the Antigravity settings
 
@@ -352,9 +459,12 @@ gateway. The desktop app runs no key helper, so with this file it calls the gate
 without a credential and stops working (seen with version 2.43.1). Leave the file off
 devices where the desktop app must keep working.
 
+`agw-token setup antigravity --system` writes the file on macOS and Linux and the
+environment variables on Windows. To deploy them yourself:
+
 **macOS:** place the file at
 `/Library/Application Support/Antigravity/admin_settings.json`, owned by root and
-world-readable, with the helper's full path (`/usr/local/bin/agw-token`). Deploy it
+world-readable, with the helper's full path (`/usr/local/bin/agw-token --harness antigravity`). Deploy it
 with a Jamf policy script or an Intune shell script under **Devices > macOS > Scripts**.
 Tested with Antigravity CLI 1.6.5 and the VS Code extension 1.14.0.
 
@@ -364,7 +474,7 @@ configuration management. Not tested.
 **Windows:** Antigravity CLI 1.6.5 ignores the key helper in
 `%ProgramData%\Antigravity\admin_settings.json`, so set two machine environment
 variables instead: `AGY_LLM_GATEWAY_URL` with the gateway's URL and
-`AGY_LLM_GATEWAY_API_KEY_HELPER` with the quoted full path of `agw-token.exe`. Use Group
+`AGY_LLM_GATEWAY_API_KEY_HELPER` with the quoted full path of `agw-token.exe`, followed by `--harness antigravity`. Use Group
 Policy Preferences under **Computer Configuration > Preferences > Windows Settings >
 Environment**, or an Intune PowerShell script in the system context that calls
 `[Environment]::SetEnvironmentVariable(name, value, "Machine")`. Users sign out and in
@@ -375,58 +485,33 @@ Antigravity reads these settings at startup, so users restart it after a change.
 ## Deploying the Copilot settings
 
 VS Code has no machine-wide file for Copilot's own models, and the proxy's local key is
-different for every user, so the [Copilot guide](copilot.md#vs-code)'s
-`chatLanguageModels.json` has to be written per user, by a script that runs as that
-user: a Jamf policy with the **Login** trigger that runs the script as the logged-in
-user, an Intune shell script with **Run script as signed-in user**, or on Windows an
-Intune PowerShell script with **Run this script using the logged on credentials**.
-Deploy the [proxy at login](#starting-the-proxy-at-login) as well.
+different for every user, so `agw-token setup copilot` has to run once as each user. It
+creates the key if needed and adds the gateway's model to the
+[Copilot guide](copilot.md#vs-code)'s `chatLanguageModels.json`, beside any models the
+user has added. Set up the [proxy at login](#starting-the-proxy-at-login) as well.
+`agw-token setup gemini-cli` works the same way for [Gemini CLI](gemini-cli.md).
 
-For macOS and Linux:
+**macOS and Linux:** a Jamf policy with the **Login** trigger that runs the script as the
+logged-in user, or an Intune shell script with **Run script as signed-in user**:
 
 ```sh
 #!/bin/sh
 # Run as the user, not as root.
-case "$(uname)" in
-Darwin) dir="$HOME/Library/Application Support/Code/User" ;;
-*) dir="$HOME/.config/Code/User" ;;
-esac
-file="$dir/chatLanguageModels.json"
-[ -e "$file" ] && exit 0
-key=$(/usr/local/bin/agw-token proxy key) || exit 1
-umask 077
-mkdir -p "$dir"
-cat > "$file" <<EOF
-[
-  {
-    "name": "Agent Gateway",
-    "vendor": "customendpoint",
-    "apiType": "messages",
-    "models": [
-      {
-        "id": "claude-sonnet-5",
-        "name": "Claude Sonnet 5 (gateway)",
-        "url": "http://127.0.0.1:18484",
-        "toolCalling": true,
-        "vision": true,
-        "maxInputTokens": 200000,
-        "maxOutputTokens": 64000,
-        "requestHeaders": { "x-api-key": "$key" }
-      }
-    ]
-  }
-]
-EOF
+exec /usr/local/bin/agw-token setup copilot --user --copilot-model claude-sonnet-5
 ```
 
-The script leaves an existing file alone, so that it does not remove models a user has
-added; those users add the group by hand. To change the models later, deploy a script
-that replaces the file. On Windows the file is
-`%APPDATA%\Code\User\chatLanguageModels.json` and the same steps apply in PowerShell.
+**Windows:** an Intune PowerShell script with **Run this script using the logged on
+credentials**:
 
-The file with a key in a request header is tested with VS Code 1.151 on macOS; the
-script was run by hand, not through an MDM, and Windows is not tested. Two things to
-know:
+```powershell
+& "C:\Program Files\Agent Gateway helper\agw-token.exe" setup copilot --user --copilot-model claude-sonnet-5
+exit $LASTEXITCODE
+```
+
+Deploy the script again with another model name to change it.
+
+The file with a key in a request header is tested with VS Code 1.151 on macOS. The
+scripts have not been run through an MDM. Two things to know:
 
 - A user signed in to GitHub Copilot sees the gateway models on a second tab of the
   model picker, beside Copilot's own models. This file adds models; it does not remove
@@ -440,6 +525,7 @@ On the device, confirm the helper and its configuration first:
 
 ```sh
 agw-token version
+agw-token setup claude-code,codex --system --check
 agw-token status --provider entra --tenant contoso.onmicrosoft.com
 ```
 

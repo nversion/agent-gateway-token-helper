@@ -8,12 +8,11 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net"
 	"net/http"
 	"strconv"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -44,8 +43,17 @@ type Params struct {
 	// sends it.
 	CallbackPath string
 
-	// OpenBrowser opens the authorization URL; nil only prints it.
+	// OpenBrowser opens the landing page, or the authorization URL when
+	// Landing is nil; without OpenBrowser the authorization URL is only
+	// printed.
 	OpenBrowser func(url string) error
+	// Landing, when set, makes the browser open a local page that explains
+	// the sign-in before it continues to the provider.
+	Landing *Landing
+	// Finish, when set, is called with the exchanged token before the browser
+	// gets its answer. account is shown on the result page; an error fails the
+	// login and is shown instead.
+	Finish func(tok *oauth2.Token, nonce string) (account string, err error)
 	// Out receives instructions for the user (stderr).
 	Out     io.Writer
 	Timeout time.Duration
@@ -62,6 +70,12 @@ type Result struct {
 type callback struct {
 	code string
 	err  error
+}
+
+// outcome is how a login ended, for the page that answers the callback.
+type outcome struct {
+	account string
+	err     error
 }
 
 // Run performs the login. ctx may carry an *http.Client under
@@ -89,17 +103,39 @@ func Run(ctx context.Context, p Params) (*Result, error) {
 	}
 	authURL := conf.AuthCodeURL(state, opts...)
 
-	results := make(chan callback, 1)
-	var once sync.Once
+	callbacks := make(chan callback, 1)
+	// Gets exactly one value however Run ends, so the callback handler never
+	// waits for a login that is over.
+	outcomes := make(chan outcome, 1)
+	var accepted atomic.Bool
+	var gateway string
+	if p.Landing != nil {
+		gateway = p.Landing.Gateway
+	}
 	path := p.CallbackPath
 	if path == "" {
 		path = "/"
+	}
+	openURL, landingPath, landing := authURL, "", ""
+	if p.Landing != nil {
+		// Random, so that a web page cannot probe for it.
+		landingPath = landingPrefix + rand.Text()
+		openURL = "http://" + p.RedirectHost + ":" + strconv.Itoa(port) + landingPath
+		landing = landingPage(p.Landing, landingPath+ContinueSuffix, authURL, time.Now(), p.Timeout)
 	}
 	// Match the path literally rather than via ServeMux, which would treat
 	// it as a routing pattern.
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != path {
-			http.NotFound(w, r)
+			switch {
+			case landing != "" && r.URL.Path == landingPath:
+				sendPage(w, http.StatusOK, landing)
+			case landing != "" && r.URL.Path == landingPath+ContinueSuffix:
+				setHeaders(w)
+				http.Redirect(w, r, authURL, http.StatusFound)
+			default:
+				http.NotFound(w, r)
+			}
 			return
 		}
 		q := r.URL.Query()
@@ -108,14 +144,27 @@ func Run(ctx context.Context, p Params) (*Result, error) {
 			http.Error(w, "state mismatch", http.StatusBadRequest)
 			return
 		}
+		if !accepted.CompareAndSwap(false, true) {
+			http.Error(w, "this sign-in was already answered", http.StatusBadRequest)
+			return
+		}
 		var cb callback
 		if e := q.Get("error"); e != "" {
 			cb.err = fmt.Errorf("authorization failed: %s: %s", e, q.Get("error_description"))
 		} else if cb.code = q.Get("code"); cb.code == "" {
 			cb.err = errors.New("authorization response has no code")
 		}
-		writePage(w, cb.err)
-		once.Do(func() { results <- cb })
+		callbacks <- cb
+		if cb.err != nil {
+			sendResult(w, outcome{err: cb.err}, gateway)
+			return
+		}
+		select {
+		case o := <-outcomes:
+			sendResult(w, o, gateway)
+		case <-r.Context().Done():
+			// The browser is gone; the login goes on without it.
+		}
 	})
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	for _, l := range listeners {
@@ -129,27 +178,38 @@ func Run(ctx context.Context, p Params) (*Result, error) {
 
 	if p.OpenBrowser != nil {
 		_, _ = fmt.Fprintln(p.Out, "Opening your browser to sign in. If it doesn't open, use the URL below.")
-		if err := p.OpenBrowser(authURL); err != nil {
+		if err := p.OpenBrowser(openURL); err != nil {
 			_, _ = fmt.Fprintf(p.Out, "Could not open a browser: %v\n", err)
 		}
 	}
 	_, _ = fmt.Fprintln(p.Out, URLPrefix+authURL)
 
-	waitCtx, cancel := context.WithTimeout(ctx, p.Timeout)
-	defer cancel()
-	var cb callback
-	select {
-	case cb = <-results:
-	case <-waitCtx.Done():
-		return nil, fmt.Errorf("waiting for the browser sign-in: %w", waitCtx.Err())
+	// finish waits for the callback and turns its code into a token.
+	finish := func() (tok *oauth2.Token, account string, err error) {
+		waitCtx, cancel := context.WithTimeout(ctx, p.Timeout)
+		defer cancel()
+		var cb callback
+		select {
+		case cb = <-callbacks:
+		case <-waitCtx.Done():
+			return nil, "", fmt.Errorf("waiting for the browser sign-in: %w", waitCtx.Err())
+		}
+		if cb.err != nil {
+			return nil, "", cb.err
+		}
+		tok, err = conf.Exchange(ctx, cb.code, oauth2.VerifierOption(verifier))
+		if err != nil {
+			return nil, "", fmt.Errorf("exchanging authorization code: %w", err)
+		}
+		if p.Finish != nil {
+			account, err = p.Finish(tok, nonce)
+		}
+		return tok, account, err
 	}
-	if cb.err != nil {
-		return nil, cb.err
-	}
-
-	tok, err := conf.Exchange(ctx, cb.code, oauth2.VerifierOption(verifier))
+	tok, account, err := finish()
+	outcomes <- outcome{account, err}
 	if err != nil {
-		return nil, fmt.Errorf("exchanging authorization code: %w", err)
+		return nil, err
 	}
 	return &Result{Token: tok, Nonce: nonce}, nil
 }
@@ -211,21 +271,4 @@ func listenOn(host string, port int) ([]net.Listener, int, error) {
 	default:
 		return nil, 0, fmt.Errorf("unsupported redirect host %q", host)
 	}
-}
-
-func writePage(w http.ResponseWriter, err error) {
-	title, msg := "Signed in", "You are signed in. You can close this tab and return to your application."
-	status := http.StatusOK
-	if err != nil {
-		title, msg, status = "Sign-in failed", err.Error(), http.StatusBadRequest
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, `<!doctype html>
-<html><head><meta charset="utf-8"><title>agw-token: %[1]s</title>
-<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#222}
-@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}}</style></head>
-<body><h1>%[1]s</h1><p>%[2]s</p></body></html>
-`, html.EscapeString(title), html.EscapeString(msg))
 }

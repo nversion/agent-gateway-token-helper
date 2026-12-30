@@ -1,0 +1,14 @@
+{
+  "inferenceProvider": "gateway",
+  "inferenceGatewayBaseUrl": "https://agw.example.com",
+  "inferenceCredentialKind": "helper-script",
+  "inferenceCredentialHelper": "/opt/agw/bin/agw-token",
+  "inferenceCredentialHelperArgs": [
+    "--profile",
+    "work",
+    "--harness",
+    "claude-desktop"
+  ],
+  "inferenceCredentialHelperTtlSec": 240,
+  "inferenceCredentialHelperTimeoutSec": 300
+}

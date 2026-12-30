@@ -1,0 +1,2 @@
+# Compared byte for byte with the setup generator's output, CRLF included.
+internal/harness/testdata/generator/** -text

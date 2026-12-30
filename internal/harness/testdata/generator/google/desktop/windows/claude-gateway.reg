@@ -1,0 +1,11 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Claude]
+"inferenceProvider"="gateway"
+"inferenceGatewayBaseUrl"="https://agw.example.com"
+"inferenceCredentialKind"="helper-script"
+"inferenceCredentialHelper"="C:\\Program Files\\Agent Gateway helper\\agw-token-google.exe"
+"inferenceCredentialHelperWindows"="C:\\Program Files\\Agent Gateway helper\\agw-token-google.exe"
+"inferenceCredentialHelperArgs"="[\"--harness\",\"claude-desktop\"]"
+"inferenceCredentialHelperTtlSec"=dword:00000708
+"inferenceCredentialHelperTimeoutSec"=dword:0000012c

@@ -14,12 +14,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
 
 	"github.com/nversion/agent-gateway-token-helper/internal/browser"
+	"github.com/nversion/agent-gateway-token-helper/internal/caller"
 	"github.com/nversion/agent-gateway-token-helper/internal/config"
 	"github.com/nversion/agent-gateway-token-helper/internal/idtoken"
 	"github.com/nversion/agent-gateway-token-helper/internal/store"
@@ -51,6 +53,7 @@ var flagHelp = map[string]string{
 	"login-timeout":        "how long to wait for the browser sign-in (default 5m)",
 	"store":                "token storage: auto (platform secret store) or file (default auto)",
 	"output":               "token output: raw, json, headers ({\"Authorization\":\"Bearer ...\"} for MCP headersHelper) or decoded (header and payload as JSON, for debugging) (default raw)",
+	"harness":              "name of the program that needs the token, shown on the sign-in page: a harness from \"agw-token setup -h\" or any text (default: detected)",
 	"gateway":              "gateway base URL the proxy forwards to; required for proxy",
 	"proxy-listen":         "loopback host:port the proxy listens on (default 127.0.0.1:18484)",
 	"proxy-login-wait":     "how long a proxied request waits for a sign-in before failing with 401 (default 25s)",
@@ -75,6 +78,9 @@ Commands:
            start "proxy --tray" at login with the flags given, and now
   proxy uninstall
            stop starting the proxy at login, and stop it
+  setup <harness,...|all>
+           write the configuration that points AI harnesses at --gateway;
+           "agw-token setup -h" lists the harnesses and flags
   version  print the version
 
 Every flag can also be set with an AGW_* environment variable (AGW_CLIENT_ID
@@ -131,6 +137,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, src confi
 				cmd, args = "proxy "+args[0], args[1:]
 			}
 		}
+	case "setup":
+		return setup(ctx, args, stdout, stderr, src)
 	case "version":
 		v := buildVersion()
 		if src.DefaultProvider != "" {
@@ -157,15 +165,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, src confi
 		fs.BoolVar(&withTray, "tray", false, "proxy: show an icon in the system tray or menu bar")
 	}
 	for _, k := range config.Keys {
-		help := flagHelp[k]
-		if k == "provider" && src.DefaultProvider != "" {
-			help = strings.Replace(help, "(default generic)", "(default "+src.DefaultProvider+")", 1)
-		}
-		if k == "no-browser" || k == "no-account-picker" {
-			fs.Bool(k, false, help)
-		} else {
-			fs.String(k, "", help)
-		}
+		addConfigFlag(fs, k, src)
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -211,6 +211,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, src confi
 	m := &tokens.Manager{Config: cfg, Store: st, OpenBrowser: browser.Open, Stderr: stderr}
 
 	switch cmd {
+	case "token":
+		m.Caller = func() (string, bool) { return callerName(cfg) }
 	case "proxy":
 		return runProxy(ctx, m, stderr, withTray)
 	case "proxy install":
@@ -219,7 +221,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, src confi
 		err = m.Logout(ctx)
 	case "status":
 		return status(m, stdout, stderr)
-	default:
+	}
+	if cmd == "token" || cmd == "login" {
 		var e *store.Entry
 		if e, err = m.Token(ctx, cmd == "login"); err == nil {
 			err = printToken(stdout, cfg.Output, e)
@@ -230,6 +233,34 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, src confi
 		return 1
 	}
 	return 0
+}
+
+// callerName returns the name of the program that ran this one for its token,
+// and whether it was detected rather than configured.
+func callerName(cfg *config.Config) (name string, detected bool) {
+	if n := caller.Display(cfg.Harness); n != "" {
+		return n, false
+	}
+	if n := caller.FromEnv(os.Getenv); n != "" {
+		return n, true
+	}
+	return caller.FromProcesses(caller.Ancestors(8)), true
+}
+
+// boolSettings are the settings whose flag takes no value.
+var boolSettings = []string{"no-browser", "no-account-picker"}
+
+// addConfigFlag defines the flag for one setting.
+func addConfigFlag(fs *flag.FlagSet, key string, src config.Sources) {
+	help := flagHelp[key]
+	if key == "provider" && src.DefaultProvider != "" {
+		help = strings.Replace(help, "(default generic)", "(default "+src.DefaultProvider+")", 1)
+	}
+	if slices.Contains(boolSettings, key) {
+		fs.Bool(key, false, help)
+	} else {
+		fs.String(key, "", help)
+	}
 }
 
 func printToken(w io.Writer, output string, e *store.Entry) error {

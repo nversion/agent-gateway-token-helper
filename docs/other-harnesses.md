@@ -21,6 +21,9 @@ the string. [Claude Desktop](claude-desktop.md#passing-arguments) takes them as
 `inferenceCredentialHelperArgs` and [Codex](codex.md#passing-arguments) as `auth.args`,
 so all three can select a profile with one installed executable.
 
+Add `--harness "My tool"` (agw-token 1.2.0 or later) to have the
+[sign-in page](configuration.md#how-the-caller-is-named) name the harness.
+
 Set the harness's credential cache lifetime below `min-valid`; 4 minutes works with
 the default 5 minutes. Check its command timeout and sign in from a terminal first if
 it cannot wait for browser authentication. The

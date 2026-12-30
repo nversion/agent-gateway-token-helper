@@ -48,6 +48,7 @@ var Keys = []string{
 	"login-timeout",
 	"store",
 	"output",
+	"harness",
 	"gateway",
 	"proxy-listen",
 	"proxy-login-wait",
@@ -79,6 +80,9 @@ type Config struct {
 	LoginTimeout time.Duration
 	Store        string
 	Output       string
+	// Harness names the program that runs this one, for the sign-in page: a
+	// known id or free text, unchecked. It is only a label.
+	Harness string
 	// Gateway is the base URL "agw-token proxy" forwards to; empty if unset.
 	Gateway string
 	// ProxyListen is the loopback host:port the proxy listens on.
@@ -129,6 +133,9 @@ type Sources struct {
 	// ExeDir is the executable's directory, searched for agw-token.json
 	// before the user config directory. Empty skips it.
 	ExeDir string
+	// SkipUserConfig leaves out agw-token.json in the user config directory,
+	// for machine-wide settings that must not depend on who writes them.
+	SkipUserConfig bool
 }
 
 // sources is the merged view of flags, environment and profiles that Load
@@ -153,15 +160,19 @@ func resolve(src Sources) (*sources, error) {
 	}
 
 	dirs, err := ResolveDirs(getenv)
-	if err != nil {
+	// An installer may run without a home directory; then there is no user
+	// config to skip either.
+	if err != nil && !src.SkipUserConfig {
 		return nil, err
 	}
 
 	var paths []string
-	if src.ExeDir != "" && src.ExeDir != dirs.Config {
+	if src.ExeDir != "" && (src.ExeDir != dirs.Config || src.SkipUserConfig) {
 		paths = append(paths, filepath.Join(src.ExeDir, FileName))
 	}
-	paths = append(paths, filepath.Join(dirs.Config, FileName))
+	if !src.SkipUserConfig {
+		paths = append(paths, filepath.Join(dirs.Config, FileName))
+	}
 	var files []*fileConfig
 	var read []string
 	for _, p := range paths {
@@ -352,6 +363,7 @@ func parse(v map[string]string, params map[string]string) (*Config, error) {
 		CallbackPath: v["callback-path"],
 		Store:        v["store"],
 		Output:       v["output"],
+		Harness:      v["harness"],
 	}
 
 	c.Issuer = strings.TrimRight(v["issuer"], "/")
@@ -503,10 +515,13 @@ func checkCallbackPath(p string) error {
 
 // CheckIssuerURL requires https, except for loopback hosts so a local test
 // provider can be used without custom CA roots.
-func CheckIssuerURL(issuer string) error {
-	u, err := url.Parse(issuer)
+func CheckIssuerURL(issuer string) error { return CheckURL("issuer", issuer) }
+
+// CheckURL is the same check for a setting called name.
+func CheckURL(name, value string) error {
+	u, err := url.Parse(value)
 	if err != nil {
-		return fmt.Errorf("invalid issuer %q: %w", issuer, err)
+		return fmt.Errorf("invalid %s %q: %w", name, value, err)
 	}
 	switch {
 	case u.Scheme == "https" && u.Host != "":
@@ -514,7 +529,7 @@ func CheckIssuerURL(issuer string) error {
 	case u.Scheme == "http" && isLoopback(u.Hostname()):
 		return nil
 	default:
-		return fmt.Errorf("invalid issuer %q: must be an https URL (http is only allowed for loopback hosts)", issuer)
+		return fmt.Errorf("invalid %s %q: must be an https URL (http is only allowed for loopback hosts)", name, value)
 	}
 }
 

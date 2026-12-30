@@ -385,39 +385,16 @@ func proxyInstall(ctx context.Context, m *tokens.Manager, src config.Sources, st
 		return code
 	}
 	// The entry runs without this shell's environment.
-	noEnv := src
-	noEnv.Getenv = func(k string) string {
-		if k == "AGW_HOME" {
-			return getenv(src)("AGW_HOME")
-		}
-		return ""
-	}
-	if gw, err := config.Lookup(noEnv, "gateway"); err != nil {
+	if gw, err := config.Lookup(withoutEnv(src), "gateway"); err != nil {
 		return errorf(2, "%v", err)
 	} else if gw == "" {
 		return errorf(2, "set the gateway with --gateway or in agw-token.json first; environment variables are not copied into the entry")
 	}
-	var fromEnv []string
-	for _, k := range append([]string{"profile"}, config.Keys...) {
-		if getenv(src)(config.EnvName(k)) != "" {
-			fromEnv = append(fromEnv, config.EnvName(k))
-		}
-	}
-
-	running, err := os.Executable()
+	fromEnv := envSettings(src)
+	entry, err := proxyEntry(src, cfg)
 	if err != nil {
 		return errorf(1, "%v", err)
 	}
-	exe, err := autostart.Executable(running)
-	if err != nil {
-		return errorf(1, "%v", err)
-	}
-	args := []string{"proxy", "--tray"}
-	for _, k := range slices.Sorted(maps.Keys(src.Flags)) {
-		args = append(args, "--"+k+"="+src.Flags[k])
-	}
-	args = append(args, nameSelection(src, cfg, exe)...)
-	entry := autostart.Entry{Exe: exe, Args: args}
 
 	key, err := proxy.LoadOrCreateKey(ctx, cfg.Dirs.State)
 	if err != nil {
@@ -439,6 +416,49 @@ func proxyInstall(ctx context.Context, m *tokens.Manager, src config.Sources, st
 		_, _ = fmt.Fprintf(stdout, "Not copied into the entry: %s. Pass them as flags or put them in agw-token.json if the proxy needs them.\n", strings.Join(fromEnv, ", "))
 	}
 	return 0
+}
+
+// withoutEnv returns src without AGW_* settings, as a program started by the
+// system or by a harness sees it. AGW_HOME is kept: it says where this user's
+// files are rather than what is in them.
+func withoutEnv(src config.Sources) config.Sources {
+	env := getenv(src)
+	src.Getenv = func(k string) string {
+		if k == "AGW_HOME" {
+			return env(k)
+		}
+		return ""
+	}
+	return src
+}
+
+// envSettings returns the AGW_* variables that are set.
+func envSettings(src config.Sources) []string {
+	var out []string
+	for _, k := range append([]string{"profile"}, config.Keys...) {
+		if getenv(src)(config.EnvName(k)) != "" {
+			out = append(out, config.EnvName(k))
+		}
+	}
+	return out
+}
+
+// proxyEntry returns the start-at-login entry for the flags that were given.
+func proxyEntry(src config.Sources, cfg *config.Config) (autostart.Entry, error) {
+	running, err := os.Executable()
+	if err != nil {
+		return autostart.Entry{}, err
+	}
+	exe, err := autostart.Executable(running)
+	if err != nil {
+		return autostart.Entry{}, err
+	}
+	args := []string{"proxy", "--tray"}
+	for _, k := range slices.Sorted(maps.Keys(src.Flags)) {
+		args = append(args, "--"+k+"="+src.Flags[k])
+	}
+	args = append(args, nameSelection(src, cfg, exe)...)
+	return autostart.Entry{Exe: exe, Args: args}, nil
 }
 
 // nameSelection returns the --provider and --profile flags the entry needs

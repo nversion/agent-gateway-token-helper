@@ -1,0 +1,18 @@
+#!/bin/sh
+# Runs as root after the files of the agw-token package are in place.
+#
+# A package takes no options, so the harnesses to set up for every user of the machine
+# come from a preference: the key "setup" in the domain dk.nversion.agw-token, such as
+# "claude-code,codex". An MDM delivers it in a configuration profile; without one:
+#
+#   sudo defaults write /Library/Preferences/dk.nversion.agw-token setup claude-code,codex
+#
+# Without the key nothing happens. If the setup fails, the installer reports a failure,
+# but the files stay installed.
+
+for dir in "/Library/Managed Preferences" "/Library/Preferences"; do
+    if harnesses="$(/usr/bin/defaults read "$dir/dk.nversion.agw-token" setup 2>/dev/null)"; then
+        exec /usr/local/bin/agw-token setup --system -- "$harnesses"
+    fi
+done
+exit 0

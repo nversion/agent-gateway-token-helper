@@ -12,6 +12,11 @@
   that starts the proxy with its tray icon at every login. Without it nothing
   starts at login; each user can opt in with "agw-token proxy install".
 
+  The public property AGW_SETUP=claude-desktop,codex (for MDM) runs "agw-token setup" for
+  those harnesses with the system scope at the end of an install or upgrade, which reads
+  the gateway from agw-token.json in the install directory. If it fails, so does the
+  install. An uninstall always removes what "agw-token setup" wrote with system scope.
+
   Variables (passed with -D):
     Version    numeric product version, a.b.c
     SourceDir  directory holding agw-token.exe, agw-token-google.exe,
@@ -41,6 +46,29 @@
          install. It is not remembered: pass it again on every upgrade, or the Run value
          is removed with the old version. -->
     <Property Id="AGW_PROXY_AUTOSTART" Secure="yes" />
+    <!-- AGW_SETUP has no Property element and is deliberately not secure: it becomes the
+         command line of a program that runs as SYSTEM, so only someone who already runs
+         msiexec elevated may set it. For the same reason it is ignored on a repair, which
+         Windows can run elevated for any user. -->
+
+    <CustomAction Id="RunSetup" FileKey="AgwTokenExe" ExeCommand="setup --system -- &quot;[AGW_SETUP]&quot;"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <!-- Undoes a setup that got halfway, on a first install only: after a failed upgrade
+         the old version is back in the same place, and its settings still work. -->
+    <CustomAction Id="RollbackSetup" FileKey="AgwTokenExe" ExeCommand="setup --system --remove all"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="RemoveSetup" FileKey="AgwTokenExe" ExeCommand="setup --system --remove all"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- Numbers, because wixl misplaces Before and After and ignores Schedule on
+         MajorUpgrade: InstallInitialize is 1500, RemoveFiles 3500 and InstallFinalize
+         6600. scripts/build-msi.sh checks them. -->
+    <InstallExecuteSequence>
+      <!-- Inside the transaction, so that a failed upgrade brings the old version back. -->
+      <RemoveExistingProducts Sequence="1510" />
+      <Custom Action="RemoveSetup" Sequence="3450">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RollbackSetup" Sequence="6440">AGW_SETUP AND NOT Installed AND NOT WIX_UPGRADE_DETECTED</Custom>
+      <Custom Action="RunSetup" Sequence="6450">AGW_SETUP AND NOT Installed</Custom>
+    </InstallExecuteSequence>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">

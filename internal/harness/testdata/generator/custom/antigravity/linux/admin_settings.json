@@ -1,0 +1,7 @@
+{
+  "gateway": {
+    "enabled": true,
+    "url": "https://agw.example.com",
+    "apiKeyHelper": "/opt/agw/bin/agw-token --profile work --harness antigravity"
+  }
+}

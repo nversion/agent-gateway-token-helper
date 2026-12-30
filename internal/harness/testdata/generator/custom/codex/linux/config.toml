@@ -1,0 +1,12 @@
+model_provider = "gateway"
+
+[model_providers.gateway]
+name = "Agent Gateway"
+base_url = "https://agw.example.com/v1"
+wire_api = "responses"
+
+[model_providers.gateway.auth]
+command = "/opt/agw/bin/agw-token"
+args = ["--profile", "work", "--harness", "codex"]
+timeout_ms = 300000
+refresh_interval_ms = 240000

@@ -7,6 +7,8 @@
   and README.md into /usr/local/share/agw-token. Tokens and user config stay per user, in
   the Keychain and ~/Library/Application Support/agw-token.
 
+  Its postinstall script (packaging/macos/scripts) can run "agw-token setup" afterwards.
+
   The script fills in the release version (e.g. 1.2.3) and the hosts the package
   installs on: arm64, or x86_64,arm64 for the Intel build, which Apple Silicon runs
   through Rosetta.

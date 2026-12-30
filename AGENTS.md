@@ -14,8 +14,8 @@ staticcheck, unused, misspell, modernize, plus gofmt and goimports. Details that
   go in three groups - stdlib, third-party, then this module - each separated by a blank
   line. Format with `goimports -local github.com/nversion/agent-gateway-token-helper -w <files>`.
 - Unchecked errors: in tests use `defer func() { _ = w.Close() }()`.
-- `internal/store`, `internal/lock`, `internal/browser`, `internal/tray` and
-  `internal/autostart` have per-OS files. The script vets and lints with `GOOS=windows`
+- `internal/store`, `internal/lock`, `internal/browser`, `internal/caller`,
+  `internal/tray` and `internal/autostart` have per-OS files. The script vets and lints with `GOOS=windows`
   and `GOOS=linux` too; the cgo Keychain and menu bar code (`keychain_darwin.go`,
   `tray_darwin.go`) is only compiled on macOS.
 
@@ -76,7 +76,9 @@ published by `.github/workflows/pages.yaml` on every push to `main` that touches
 build step, so the workflow uploads `docs/` as it is. When a harness doc changes what a
 file must contain, change the generator too; `scripts/check-generator.mjs` (run by
 `scripts/linting.sh` and by the Pages workflow before deploying) checks its output, so
-keep the generators in the `AGW` object free of DOM access. Never put real signing values
+keep the generators in the `AGW` object free of DOM access. `agw-token setup` writes the
+same settings from `internal/harness`: change both, then run the check with
+`--update-golden`, which rewrites the output the Go tests compare against. Never put real signing values
 (Apple identity, notary profile, Azure account or profile) in the repository; the docs
 use placeholders and show how to look them up.
 

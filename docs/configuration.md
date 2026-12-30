@@ -22,6 +22,7 @@ agw-token logout --provider entra --tenant contoso.onmicrosoft.com
 | `proxy --tray` | Run the proxy with an icon in the system tray or menu bar. Exits 0 at once when no `gateway` is configured, or when a proxy already runs on the port. |
 | `proxy install` | Start `proxy --tray` at login, with the flags given, and start it now. See [Start at login](proxy.md#start-at-login-and-the-tray-icon). |
 | `proxy uninstall` | Remove the start-at-login entry and stop the running proxy. |
+| `setup` | Write the configuration that points AI harnesses at `--gateway`. See [Setting up harnesses](#setting-up-harnesses). |
 | `version` | Print the version and any compiled-in default provider. |
 | `help`, `-h`, `--help` | Print CLI help. |
 
@@ -44,6 +45,52 @@ invalid commands, flags or configuration return 2.
 For `status`, `--output json` selects JSON; the other output values produce a readable
 summary. Diagnostics go to stderr. See [Shared tokens and account selection](#shared-tokens-and-account-selection)
 for the scope of login and logout.
+
+## Setting up harnesses
+
+`agw-token setup` writes harness configuration with `agw-token` as the credential
+helper. Name the harnesses, separated by commas, or `all` for every one that supports the
+scope on this system:
+
+```sh
+# Every user of the machine, as root or from an elevated prompt
+sudo agw-token setup claude-desktop,claude-code --system --provider entra --gateway https://gateway.example.com
+
+# Yourself
+agw-token setup claude-code,codex --provider entra --gateway https://gateway.example.com
+```
+
+| Harness | `--user` (default) | `--system` |
+|---|---|---|
+| `claude-desktop` | Windows, with administrator rights | Windows and Linux; on macOS use an [MDM profile](mdm.md#macos-1) |
+| `claude-code` | `~/.claude/settings.json`; with `--mcp-url`, also an MCP server named `gateway` in `~/.claude.json` | `managed-settings.d/50-agw-token.json`, which users cannot override |
+| `codex` | `~/.codex/config.toml` | The system `config.toml`: defaults that a user's own file overrides |
+| `antigravity` | Two environment variables: in `~/.zshrc` or `~/.bashrc` by your login shell, or your user environment on Windows | `admin_settings.json`, which stops the [desktop app](antigravity.md) from working; on Windows, machine environment variables |
+| `proxy` | The same as `proxy install` | A start-at-login entry for every user, from their next login |
+| `copilot` | A provider group in VS Code's `chatLanguageModels.json`. Needs `--copilot-model` | Not supported |
+| `gemini-cli` | `~/.gemini/.env` and `~/.gemini/settings.json`. `--gemini-model` sets the model | Not supported |
+
+Copilot and Gemini CLI go through the [local proxy](proxy.md) and get its key, which
+differs per user. Add `proxy` to the list to start it at login.
+
+- Running it again changes only what differs, so run it after every upgrade. After an
+  upgrade to 1.2.0 this adds the marker that lets the
+  [sign-in page](#how-the-caller-is-named) name the harness. Upgrade agw-token before
+  changing the configuration by hand: an older version rejects `--harness`.
+- `--dry-run` shows what would be written. `--check` writes nothing and exits 1 if
+  anything differs, for example as an Intune detection script. Neither needs
+  administrator rights.
+- `--remove` removes what `setup` wrote. It leaves settings alone when their credential
+  helper is not `agw-token`. Gemini CLI keeps its model and usage statistics settings.
+- Files that you or the harness also write to keep their other content. `setup` stops
+  with an error instead of replacing another Codex `model_provider`, another
+  `GEMINI_API_KEY`, or a Codex provider or MCP server named `gateway` that does not use
+  `agw-token`. It does not edit JSON files with comments.
+- `--ttl` (240 seconds) is how long a harness reuses a token and must be below
+  `min-valid`; `--timeout` (300 seconds) is how long it waits for the helper.
+- The gateway and provider come from flags or `agw-token.json`. `AGW_*` variables are
+  ignored, because the harness runs the helper without them, and `--system` reads only
+  the `agw-token.json` next to the executable.
 
 ## Flags and environment variables
 
@@ -71,6 +118,7 @@ the flag name without `--`.
 | `--login-timeout` | `AGW_LOGIN_TIMEOUT` | `5m` | Nonnegative Go duration limiting browser sign-in. |
 | `--store` | `AGW_STORE` | `auto` | `auto` for the platform backend, `file` for a file store. |
 | `--output` | `AGW_OUTPUT` | `raw` | `raw`, `json`, `headers`, `decoded`; see [Commands and output](#commands-and-output). |
+| `--harness` | `AGW_HARNESS` | Detected | Name of the program that needs the token, shown on the sign-in page: a harness name such as `claude-code`, or any text. See [How the caller is named](#how-the-caller-is-named). |
 | `--gateway` | `AGW_GATEWAY` | Empty | Gateway base URL for [`proxy`](proxy.md), which requires it; other commands ignore it. HTTPS, or HTTP on loopback for tests. |
 | `--proxy-listen` | `AGW_PROXY_LISTEN` | `127.0.0.1:18484` | Loopback `host:port` the proxy listens on. |
 | `--proxy-login-wait` | `AGW_PROXY_LOGIN_WAIT` | `25s` | Go duration a proxied request waits for a browser sign-in before failing with 401. |
@@ -82,6 +130,39 @@ units such as `s`, `m` and `h`, for example `30s` or `1h30m`.
 
 `AGW_HOME` is an additional environment-only setting for the config, cache and file-store
 directories; it has no flag or profile key. `-h` and `--help` have no environment equivalent.
+
+## How the caller is named
+
+When a harness needs a token and you have to sign in, the browser first opens a page
+from `agw-token` itself. It says which application asked, for which gateway and with
+which provider, and continues to the provider after 5 seconds. With `--no-browser` there
+is no such page.
+
+When a harness runs `agw-token`, the first of these that gives a name wins:
+
+1. the `harness` setting: `--harness`, `AGW_HARNESS` or the profile
+2. environment variables that the harness sets for the programs it starts
+3. the nearest parent process that is a known harness
+
+For a request through the [local proxy](proxy.md#signing-in), which ignores the `harness`
+setting:
+
+1. the marker in the base URL, `/.agw/harness/<name>`
+2. the request's `User-Agent` header
+
+If nothing matches, the page says "An application on this computer". A name from 1 is
+shown as it is, and a detected one is followed by "(detected)". Known names are
+`claude-code`, `claude-desktop`, `codex`, `copilot`, `gemini-cli` and `antigravity`,
+which are shown as "Claude Code" and so on; other text is shown as you wrote it, up to 60
+characters.
+
+The name is a hint, not a security check: any program on your computer can claim to be
+another. It does not change which token is used. Detection has been confirmed only for
+Claude Code's shell commands and Gemini CLI's `User-Agent`, both on macOS; for the other
+harnesses it is a best guess.
+
+`agw-token login` and the tray's **Sign in** open the same page, but it says that you
+started the sign-in and names no application.
 
 ## Where settings come from
 
@@ -139,9 +220,13 @@ It also installs `agw-tokenw.exe`, the same program without a console window, wh
 [`agw-token proxy install`](proxy.md#start-at-login-and-the-tray-icon) uses to start the
 proxy at login. Nothing starts at login unless a user runs that, or the MSI is installed
 with `AGW_PROXY_AUTOSTART=1` ([Deploying with an MDM](mdm.md#starting-the-proxy-at-login)).
+The property `AGW_SETUP=claude-code,codex` runs
+[`agw-token setup`](#setting-up-harnesses) for those harnesses with `--system`
+([Deploying with an MDM](mdm.md#from-the-windows-installer)).
 Installing needs administrator rights once; tokens and config stay per user. Installing
 a newer `.msi` replaces the old version, and it is removed again under Settings > Apps
-as "Agent Gateway helper". For unattended installs, e.g. from Intune:
+as "Agent Gateway helper". Uninstalling also removes what `agw-token setup --system`
+wrote; settings that `setup --user` wrote stay. For unattended installs, e.g. from Intune:
 
 ```bat
 msiexec /i agw-token-1.2.3-windows-amd64.msi /qn
@@ -169,9 +254,15 @@ e.g. from an MDM:
 sudo installer -pkg agw-token-1.2.3-darwin-arm64.pkg -target /
 ```
 
-macOS keeps a receipt but has no uninstaller. To remove the files and the receipt:
+The package can also run [`agw-token setup`](#setting-up-harnesses) for a list of
+harnesses from a configuration profile
+([Deploying with an MDM](mdm.md#from-the-macos-installer)).
+
+macOS keeps a receipt but has no uninstaller. To remove the machine-wide harness
+settings, the files and the receipt:
 
 ```sh
+sudo agw-token setup all --system --remove
 pkgutil --only-files --files dk.nversion.agw-token | sed 's|^|/|' | sudo xargs rm -f
 sudo pkgutil --forget dk.nversion.agw-token
 ```

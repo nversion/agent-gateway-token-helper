@@ -15,6 +15,9 @@
 # /usr/local/share/agw-token, for every user of the machine. The arm64 package only
 # installs on Apple Silicon; the amd64 one also installs there, through Rosetta.
 #
+# packaging/macos/scripts/postinstall then runs "agw-token setup" for the harnesses that
+# an MDM profile or /Library/Preferences names, if any.
+#
 # The package itself is not reproducible (the payload archive and bill of materials hold
 # timestamps), but the executables inside are the signed binaries: extract them with
 # pkgutil --expand-full and compare.
@@ -69,6 +72,7 @@ chmod 644 "$root/usr/local/share/agw-token"/*
 # The component package holds the files; the product archive around it carries the
 # title, the host architectures and the signature.
 step pkgbuild --root "$root" \
+    --scripts packaging/macos/scripts \
     --identifier dk.nversion.agw-token \
     --version "$version" \
     --install-location / \
@@ -87,6 +91,8 @@ step productbuild --distribution "$work/distribution.xml" \
     ${sign[@]+"${sign[@]}"} \
     "$out" >/dev/null
 
+pkgutil --expand "$out" "$work/check"
+[[ -x "$work/check/agw-token.pkg/Scripts/postinstall" ]] || die "$out has no executable postinstall script"
 if [[ -n "$identity" ]]; then
     pkgutil --check-signature "$out" | grep -qF "$identity" ||
         die "$out is not signed by $identity"

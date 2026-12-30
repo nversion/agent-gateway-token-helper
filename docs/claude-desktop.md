@@ -13,12 +13,19 @@ through the gateway:
 | `inferenceCredentialKind` | `helper-script` |
 | `inferenceCredentialHelper` | full path to `agw-token-google` or `agw-token-entra` |
 | `inferenceCredentialHelperWindows` | full Windows path (Windows only) |
+| `inferenceCredentialHelperArgs` | `["--harness","claude-desktop"]`, plus any [other arguments](#passing-arguments) |
 | `inferenceCredentialHelperTtlSec` | `240` (4 minutes) |
 | `inferenceCredentialHelperTimeoutSec` | `300` |
 
 In a registry file or a configuration profile, every value is a string; Claude Desktop
 also accepts `REG_DWORD` for the two integer keys. Only the Linux file takes JSON
 numbers and arrays.
+
+> **Needs agw-token 1.2.0 or later.** `--harness` tells `agw-token` which harness asks for a
+> sign-in; an older version rejects it. Upgrade agw-token before changing the
+> configuration.
+>
+> The [sign-in page](configuration.md#how-the-caller-is-named) then names Claude Desktop.
 
 ## Installing Claude Desktop
 
@@ -39,8 +46,8 @@ Claude Desktop on third-party inference (3P) can send model traffic to an
 [LLM gateway](https://claude.com/docs/third-party/claude-desktop/gateway) and get its
 bearer token from a
 [credential helper](https://claude.com/docs/third-party/claude-desktop/credential-helper).
-It runs the helper with no arguments by default. Point it at `agw-token-entra` or
-`agw-token-google`, or [pass arguments](#passing-arguments) to `agw-token`.
+Point it at `agw-token-entra` or `agw-token-google`, or
+[pass arguments](#passing-arguments) that select a provider or profile to `agw-token`.
 The keys are described in the
 [configuration reference](https://claude.com/docs/third-party/claude-desktop/configuration),
 and [Deploy with MDM](https://claude.com/docs/third-party/claude-desktop/mdm) covers
@@ -76,6 +83,7 @@ Windows Registry Editor Version 5.00
 "inferenceCredentialKind"="helper-script"
 "inferenceCredentialHelper"="C:\\Program Files\\Agent Gateway helper\\agw-token-entra.exe"
 "inferenceCredentialHelperWindows"="C:\\Program Files\\Agent Gateway helper\\agw-token-entra.exe"
+"inferenceCredentialHelperArgs"="[\"--harness\",\"claude-desktop\"]"
 "inferenceCredentialHelperTtlSec"=dword:000000f0
 "inferenceCredentialHelperTimeoutSec"=dword:0000012c
 ```
@@ -103,6 +111,8 @@ can export one, or add these keys to the payload of your MDM's custom settings:
 	<string>helper-script</string>
 	<key>inferenceCredentialHelper</key>
 	<string>/usr/local/bin/agw-token-entra</string>
+	<key>inferenceCredentialHelperArgs</key>
+	<string>["--harness","claude-desktop"]</string>
 	<key>inferenceCredentialHelperTtlSec</key>
 	<string>240</string>
 	<key>inferenceCredentialHelperTimeoutSec</key>
@@ -130,6 +140,7 @@ are not writable by anyone else:
   "inferenceGatewayBaseUrl": "https://agw.example.com",
   "inferenceCredentialKind": "helper-script",
   "inferenceCredentialHelper": "/usr/local/bin/agw-token-entra",
+  "inferenceCredentialHelperArgs": ["--harness", "claude-desktop"],
   "inferenceCredentialHelperTtlSec": 240,
   "inferenceCredentialHelperTimeoutSec": 300
 }
@@ -150,30 +161,27 @@ Use `inferenceCredentialHelperArgs` to select a provider or profile with the pla
 {
   "inferenceCredentialHelper": "/usr/local/bin/agw-token",
   "inferenceCredentialHelperWindows": "C:\\Program Files\\Agent Gateway helper\\agw-token.exe",
-  "inferenceCredentialHelperArgs": ["--profile", "work"]
+  "inferenceCredentialHelperArgs": ["--profile", "work", "--harness", "claude-desktop"]
 }
 ```
 
-Merge these keys with the gateway settings above. The arguments can instead be
-`["--provider", "entra", "--tenant", "contoso.onmicrosoft.com"]`.
+Merge these keys with the gateway settings above. The arguments can instead start with
+`"--provider", "entra", "--tenant", "contoso.onmicrosoft.com"`.
 In a Windows registry file or macOS configuration profile, encode the array as a JSON
 string, as required by the [Desktop configuration reference](https://claude.com/docs/third-party/claude-desktop/configuration):
 
 ```reg
-"inferenceCredentialHelperArgs"="[\"--profile\",\"work\"]"
+"inferenceCredentialHelperArgs"="[\"--profile\",\"work\",\"--harness\",\"claude-desktop\"]"
 ```
 
 ```xml
 <dict>
   <key>inferenceCredentialHelperArgs</key>
-  <string>["--profile","work"]</string>
+  <string>["--profile","work","--harness","claude-desktop"]</string>
 </dict>
 ```
 
-The Linux file takes a JSON array: `"inferenceCredentialHelperArgs": ["--profile", "work"]`.
-
-For an older Desktop release without this setting, use the provider binaries or a
-[binary named for the profile](configuration.md#executable-name).
+The Linux file takes a JSON array, as in the first example.
 
 ## Optional longer cache
 

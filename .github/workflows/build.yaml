@@ -154,7 +154,8 @@ jobs:
 
     # Installs the amd64 package, runs agw-token and its proxy from the install directory,
     # then uninstalls it and checks that the files and the PATH entry are gone. Installs
-    # it a second time with AGW_PROXY_AUTOSTART=1 and checks the machine-wide Run value.
+    # it a second time with AGW_PROXY_AUTOSTART=1 and checks the machine-wide Run value, and
+    # a third time with AGW_SETUP, once failing and once not.
     msi-install:
         needs: msi
         permissions:
@@ -220,6 +221,18 @@ jobs:
                   Invoke-Msiexec @('/x', "`"$msi`"", '/qn', '/l*v', "`"$env:RUNNER_TEMP\msi.log`"")
                   if (Get-RunValue) { throw "Run value left after uninstall: $(Get-RunValue)" }
 
+                  # Harness setup. Without a gateway it fails, and so must the install.
+                  $dropIn = 'C:\Program Files\ClaudeCode\managed-settings.d\50-agw-token.json'
+                  $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$msi`"", '/qn', 'AGW_SETUP=claude-code' -Wait -PassThru
+                  if ($p.ExitCode -ne 1603 -or (Test-Path "$dir\agw-token.exe")) { throw "a failed setup did not fail the install: $($p.ExitCode)" }
+                  New-Item -ItemType Directory -Force $dir | Out-Null
+                  '{"profiles": {"default": {"provider": "entra", "gateway": "https://gateway.example.com"}}}' | Set-Content "$dir\agw-token.json"
+                  Invoke-Msiexec @('/i', "`"$msi`"", '/qn', 'AGW_SETUP=claude-desktop,claude-code', '/l*v', "`"$env:RUNNER_TEMP\msi.log`"")
+                  agw-token setup claude-desktop,claude-code --system --check
+                  if ($LASTEXITCODE -ne 0) { throw "AGW_SETUP did not set up the harnesses" }
+                  Invoke-Msiexec @('/x', "`"$msi`"", '/qn', '/l*v', "`"$env:RUNNER_TEMP\msi.log`"")
+                  if ((Test-Path $dropIn) -or (Get-ItemProperty HKLM:\SOFTWARE\Policies\Claude -ErrorAction SilentlyContinue)) { throw "harness settings left after uninstall" }
+
     # macOS installer packages from the CI binaries, to catch packaging errors on every
     # change. Releases build theirs in scripts/release-sign.sh from the signed binaries.
     # Installs the arm64 package, runs agw-token from the install directory, then
@@ -266,6 +279,17 @@ jobs:
                   [[ "$v" == *"default provider google"* ]] || { echo "agw-token-google version printed: $v" >&2; exit 1; }
                   scripts/proxy-smoke.sh /usr/local/bin/agw-token
                   pkgutil --pkg-info dk.nversion.agw-token
+                  # Harness setup from the preference. Without a gateway it fails, and the
+                  # installer must say so.
+                  pref=/Library/Preferences/dk.nversion.agw-token
+                  sudo defaults write "$pref" setup claude-code,codex
+                  if sudo installer -pkg pkg/agw-token-darwin-arm64.pkg -target /; then echo "a failed setup did not fail the install" >&2; exit 1; fi
+                  echo '{"profiles": {"default": {"provider": "entra", "gateway": "https://gateway.example.com"}}}' | sudo tee /usr/local/bin/agw-token.json
+                  sudo installer -pkg pkg/agw-token-darwin-arm64.pkg -target /
+                  agw-token setup claude-code,codex --system --check
+                  sudo agw-token setup all --system --remove
+                  if [[ -e /etc/codex/config.toml ]]; then echo "harness settings left after --remove" >&2; exit 1; fi
+                  sudo rm /usr/local/bin/agw-token.json "$pref.plist"
                   # Receipts list the files, which is how a package is removed by hand.
                   pkgutil --only-files --files dk.nversion.agw-token | sed 's|^|/|' | sudo xargs rm -f
                   sudo pkgutil --forget dk.nversion.agw-token

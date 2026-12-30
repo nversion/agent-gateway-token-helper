@@ -10,9 +10,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+
+	"github.com/nversion/agent-gateway-token-helper/internal/change"
 )
 
-func plistPath() (string, error) {
+func plistPath(system bool) (string, error) {
+	if system {
+		return "/Library/LaunchAgents/" + Label + ".plist", nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -64,17 +69,23 @@ func plist(e Entry) []byte {
 	return b.Bytes()
 }
 
+func entryChange(e Entry, system bool) (change.Change, error) {
+	path, err := plistPath(system)
+	if err != nil {
+		return nil, err
+	}
+	return &change.File{Path: path, Data: plist(e), System: system}, nil
+}
+
 func install(e Entry) (string, error) {
-	path, err := plistPath()
+	c, err := entryChange(e, false)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", err
-	}
+	path := c.Target()
 	// Unload an earlier version first; bootstrap refuses a loaded label.
 	_ = exec.Command("launchctl", "bootout", domain()+"/"+Label).Run()
-	if err := os.WriteFile(path, plist(e), 0o644); err != nil {
+	if err := c.Apply(); err != nil {
 		return "", err
 	}
 	// Loading it starts the proxy now, since it runs at load.
@@ -85,7 +96,7 @@ func install(e Entry) (string, error) {
 }
 
 func uninstall() (string, bool, error) {
-	path, err := plistPath()
+	path, err := plistPath(false)
 	if err != nil {
 		return "", false, err
 	}
