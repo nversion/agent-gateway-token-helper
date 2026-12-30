@@ -20,6 +20,11 @@ PLATFORMS=(linux-amd64 linux-arm64 windows-amd64 windows-arm64 darwin-amd64 darw
 # Default-provider variants built per platform ("" is the plain binary).
 VARIANTS=("" google entra)
 
+# GUI is the extra Windows variant: agw-tokenw.exe, the plain binary built for the GUI
+# subsystem so that "agw-token proxy install" can start the proxy at login without a
+# console window. It has no default provider.
+GUI=gui
+
 JSIGN_JAR="tools/jsign-7.5.jar"
 
 # Root of the Artifact Signing certificate and timestamp chains, for osslsigncode verify.
@@ -56,20 +61,41 @@ release_init() {
     DIST="dist/$TAG"
 }
 
+# variants_for <platform> prints the variants built for the platform, one per line: the
+# default-provider variants, plus $GUI on Windows. The plain binary is an empty line.
+variants_for() {
+    local platform="$1" variant
+    for variant in "${VARIANTS[@]}"; do
+        echo "$variant"
+    done
+    if [[ "$platform" == windows-* ]]; then
+        echo "$GUI"
+    fi
+}
+
 # binary_name <variant> <platform> prints the CI artifact name, e.g.
-# agw-token-google-darwin-arm64 or agw-token-windows-amd64.exe.
+# agw-token-google-darwin-arm64, agw-token-windows-amd64.exe or
+# agw-tokenw-windows-amd64.exe.
 binary_name() {
     local variant="$1" platform="$2" ext=""
     [[ "$platform" == windows-* ]] && ext=".exe"
-    echo "agw-token${variant:+-$variant}-${platform}${ext}"
+    if [[ "$variant" == "$GUI" ]]; then
+        echo "agw-tokenw-${platform}${ext}"
+    else
+        echo "agw-token${variant:+-$variant}-${platform}${ext}"
+    fi
 }
 
 # short_name <variant> <platform> prints the name used inside archives, e.g.
-# agw-token-google or agw-token.exe.
+# agw-token-google, agw-token.exe or agw-tokenw.exe.
 short_name() {
     local variant="$1" platform="$2" ext=""
     [[ "$platform" == windows-* ]] && ext=".exe"
-    echo "agw-token${variant:+-$variant}${ext}"
+    if [[ "$variant" == "$GUI" ]]; then
+        echo "agw-tokenw${ext}"
+    else
+        echo "agw-token${variant:+-$variant}${ext}"
+    fi
 }
 
 # binaries_for <os> prints the CI artifact names for every platform of that OS.
@@ -77,8 +103,8 @@ binaries_for() {
     local os="$1" platform variant
     for platform in "${PLATFORMS[@]}"; do
         [[ "$platform" == "$os"-* ]] || continue
-        for variant in "${VARIANTS[@]}"; do
+        while IFS= read -r variant; do
             binary_name "$variant" "$platform"
-        done
+        done < <(variants_for "$platform")
     done
 }

@@ -7,7 +7,10 @@
 #   platform  windows-amd64 or windows-arm64
 #   version   the release version, e.g. 1.2.3 or 1.2.3-rc1 (a leading v is dropped)
 #   dir       directory with agw-token.exe, agw-token-google.exe, agw-token-entra.exe,
-#             LICENSE and README.md
+#             agw-tokenw.exe, LICENSE and README.md
+#
+# msiexec ... AGW_PROXY_AUTOSTART=1 also installs a machine-wide Run value that starts the
+# proxy at every login; see packaging/windows/agw-token.wxs.
 #
 # wixl (msitools 0.106) cannot target arm64 yet, so the arm64 package is built as x64
 # and then marked Arm64 in its summary information. The two only differ there: both
@@ -43,7 +46,7 @@ product_version="${version%%[-+]*}"
 [[ "$product_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
     die "version must start with a.b.c, got $version"
 
-for f in agw-token.exe agw-token-google.exe agw-token-entra.exe LICENSE README.md; do
+for f in agw-token.exe agw-token-google.exe agw-token-entra.exe agw-tokenw.exe LICENSE README.md; do
     [[ -f "$dir/$f" ]] || die "$dir/$f not found"
 done
 
@@ -70,6 +73,11 @@ step wixl --arch x64 \
 # prefix removes the appended directory again when the component is removed.
 step msibuild "$out" -q "UPDATE \`Environment\` SET \`Name\` = '=-*PATH' WHERE \`Name\` = '=*PATH'"
 
+# wixl also ignores Secure="yes". A secure property is passed from msiexec's command line
+# to the elevated part of the install even when a non-administrator starts it.
+secure="$(msiinfo export "$out" Property | awk -F'\t' '$1 == "SecureCustomProperties" { print $2 }')"
+step msibuild "$out" -q "UPDATE \`Property\` SET \`Value\` = '${secure:+$secure;}AGW_PROXY_AUTOSTART' WHERE \`Property\` = 'SecureCustomProperties'"
+
 if [[ "$template" != "x64;1033" ]]; then
     # Rewriting the summary information needs every field; the package code must be
     # new, since it identifies this exact package.
@@ -78,5 +86,10 @@ if [[ "$template" != "x64;1033" ]]; then
 fi
 
 msiinfo export "$out" Environment | grep -q $'\t=-\\*PATH\t' || die "PATH entry in $out is not removed on uninstall"
+# The start-at-login Run value must only be installed when AGW_PROXY_AUTOSTART=1.
+msiinfo export "$out" Component | grep -q $'^ProxyAutostart\t.*AGW_PROXY_AUTOSTART = "1"' ||
+    die "the ProxyAutostart component in $out has no AGW_PROXY_AUTOSTART condition"
+msiinfo export "$out" Property | grep -q $'^SecureCustomProperties\t.*AGW_PROXY_AUTOSTART' ||
+    die "AGW_PROXY_AUTOSTART is not a secure property in $out"
 msiinfo suminfo "$out" | grep -qxF "Template: $template" || die "$out is not marked $template"
 info "Built $out"

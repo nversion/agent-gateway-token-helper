@@ -48,6 +48,10 @@ var Keys = []string{
 	"login-timeout",
 	"store",
 	"output",
+	"gateway",
+	"proxy-listen",
+	"proxy-login-wait",
+	"proxy-login-cooldown",
 }
 
 // portSearchRange is how many ports a "<port>+" redirect port tries, the
@@ -75,7 +79,16 @@ type Config struct {
 	LoginTimeout time.Duration
 	Store        string
 	Output       string
-	Dirs         Dirs
+	// Gateway is the base URL "agw-token proxy" forwards to; empty if unset.
+	Gateway string
+	// ProxyListen is the loopback host:port the proxy listens on.
+	ProxyListen string
+	// ProxyLoginWait is how long a proxied request waits for a sign-in.
+	ProxyLoginWait time.Duration
+	// ProxyLoginCooldown is the minimum time between automatic browser
+	// pop-ups after a failed sign-in.
+	ProxyLoginCooldown time.Duration
+	Dirs               Dirs
 	// ConfigFiles lists the config files that were read, highest precedence
 	// first.
 	ConfigFiles []string
@@ -89,6 +102,11 @@ type Dirs struct {
 	Cache string
 	// State holds the file token store and lock files.
 	State string
+}
+
+// Default returns a setting's built-in default, before presets.
+func Default(key string) string {
+	return defaults[key]
 }
 
 // EnvName returns the environment variable for a setting key.
@@ -113,10 +131,19 @@ type Sources struct {
 	ExeDir string
 }
 
-// Load resolves the configuration with precedence flag > env > profile (next
-// to the executable, then in the config directory) > executable name >
-// build-time default provider > preset > default.
-func Load(src Sources) (*Config, error) {
+// sources is the merged view of flags, environment and profiles that Load
+// and Lookup share.
+type sources struct {
+	dirs         Dirs
+	read         []string
+	profile      string
+	nameProvider string
+	// lookup returns the highest-precedence value for key. A profile may
+	// give extra-auth-params as a JSON object, which is returned as obj.
+	lookup func(key string) (v string, obj map[string]string, ok bool)
+}
+
+func resolve(src Sources) (*sources, error) {
 	getenv := src.Getenv
 	if getenv == nil {
 		getenv = os.Getenv
@@ -211,6 +238,31 @@ func Load(src Sources) (*Config, error) {
 		return "", nil, false
 	}
 
+	return &sources{dirs: dirs, read: read, profile: profile, nameProvider: nameProvider, lookup: lookup}, nil
+}
+
+// Lookup returns the value of one setting from flags, environment or
+// profiles, without presets or defaults and without checking the rest of
+// the configuration. "agw-token proxy --tray" uses it to stay quiet for
+// users who never configured a gateway.
+func Lookup(src Sources, key string) (string, error) {
+	r, err := resolve(src)
+	if err != nil {
+		return "", err
+	}
+	v, _, _ := r.lookup(key)
+	return v, nil
+}
+
+// Load resolves the configuration with precedence flag > env > profile (next
+// to the executable, then in the config directory) > executable name >
+// build-time default provider > preset > default.
+func Load(src Sources) (*Config, error) {
+	r, err := resolve(src)
+	if err != nil {
+		return nil, err
+	}
+	lookup, profile, nameProvider, dirs, read := r.lookup, r.profile, r.nameProvider, r.dirs, r.read
 	provider, _, ok := lookup("provider")
 	if !ok || provider == "" {
 		switch {
@@ -371,7 +423,58 @@ func parse(v map[string]string, params map[string]string) (*Config, error) {
 	default:
 		return nil, fmt.Errorf("invalid output %q: want raw, json, headers or decoded", c.Output)
 	}
+
+	if c.Gateway = strings.TrimRight(v["gateway"], "/"); c.Gateway != "" {
+		if err := checkGatewayURL(c.Gateway); err != nil {
+			return nil, err
+		}
+	}
+	if err := checkListen(v["proxy-listen"]); err != nil {
+		return nil, err
+	}
+	c.ProxyListen = v["proxy-listen"]
+	if c.ProxyLoginWait, err = parseDuration("proxy-login-wait", v["proxy-login-wait"]); err != nil {
+		return nil, err
+	}
+	if c.ProxyLoginCooldown, err = parseDuration("proxy-login-cooldown", v["proxy-login-cooldown"]); err != nil {
+		return nil, err
+	}
 	return c, nil
+}
+
+// checkGatewayURL applies the issuer rule to the gateway: https, or http on
+// a loopback host. The proxy joins request paths onto it, so a query or
+// fragment would be ambiguous.
+func checkGatewayURL(gateway string) error {
+	u, err := url.Parse(gateway)
+	if err != nil {
+		return fmt.Errorf("invalid gateway %q: %w", gateway, err)
+	}
+	ok := (u.Scheme == "https" && u.Host != "") || (u.Scheme == "http" && isLoopback(u.Hostname()))
+	if !ok {
+		return fmt.Errorf("invalid gateway %q: must be an https URL (http is only allowed for loopback hosts)", gateway)
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return fmt.Errorf("invalid gateway %q: want a base URL without credentials, query or fragment", gateway)
+	}
+	return nil
+}
+
+// checkListen accepts host:port with a loopback host (localhost or a loopback
+// IP) and a port from 1 to 65535. Port 0 is refused: harness configs need a
+// stable URL.
+func checkListen(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err == nil {
+		n, perr := strconv.Atoi(port)
+		if perr != nil || n < 1 || n > 65535 {
+			err = errors.New("bad port")
+		}
+	}
+	if err != nil || !isLoopback(host) {
+		return fmt.Errorf("invalid proxy-listen %q: want a loopback host:port such as 127.0.0.1:18484", addr)
+	}
+	return nil
 }
 
 // checkCallbackPath accepts an absolute URL path that the browser sends back

@@ -86,6 +86,76 @@ Start the gateway from the directory containing the file:
 agentgateway -f config.yaml
 ```
 
+## Settings the harnesses need
+
+The example above is enough for Claude Code. Other harnesses call the gateway in their
+own ways, and these additions to `llm.models` make them work. They were tested with
+agentgateway v1.8.1 and models on Vertex AI.
+
+### Model names
+
+A harness asks for a model by name, and the gateway matches the name exactly, or by a
+`*` at the start or the end of `name` (`claude-sonnet-*`); a `*` in the middle is taken
+literally. `claude-sonnet-*` does not match a bare `claude-sonnet`. When several
+entries match, the longest wins. `params.model` is what goes to the provider, so one
+entry can serve a whole family of names with one pinned model.
+
+### Which API each model serves
+
+| Model on Vertex AI | Messages (`/v1/messages`) | Chat completions | Responses | Gemini (`/v1beta/models/…`) |
+|---|---|---|---|---|
+| Claude | yes | yes | no | no |
+| Gemini | no | yes | only under a `google/…` name | yes |
+
+Claude Code and [Copilot](copilot.md) with `apiType` `messages` use the first column,
+Copilot and most OpenAI-compatible tools the second, [Gemini CLI](gemini-cli.md) and
+[Antigravity](antigravity.md) the last. agentgateway does not convert the Responses API
+for Claude on Vertex AI.
+
+### Dropping sampling parameters for Claude
+
+Newer Claude models refuse `temperature`, `top_p` and `top_k` with HTTP 400
+("temperature is deprecated for this model"). GitHub Copilot always sends `temperature`
+and `top_p` on chat completions, so it fails unless the gateway removes them. A null
+override removes a field from the request:
+
+```yaml
+  - name: claude-sonnet-*
+    provider:
+      reference: vertex
+    params:
+      model: claude-sonnet-5-6@default
+    overrides:
+      temperature: null
+      top_p: null
+      top_k: null
+```
+
+Only add this for models that refuse the parameters; for others it would silently
+ignore what a client asked for.
+
+### Aliases for a harness's built-in model names
+
+Some harnesses call models you did not choose: Gemini CLI uses its own helper models
+for routing and summaries, such as `gemini-3-flash-preview`. Give each such name an
+entry that points at a model you do serve. To keep these out of the model list that
+other harnesses show in their pickers, add an authorization rule that refuses the list
+request, which is the only `GET`:
+
+```yaml
+  - name: gemini-3-flash-preview
+    provider:
+      reference: vertex
+    params:
+      model: gemini-3.8-flash
+    authorization:
+      rules:
+      - allow: request.method != "GET"
+```
+
+The model then answers requests but is absent from `/v1/models`. `visibility: internal`
+is not the same: it also refuses requests for the model.
+
 ## Verify access
 
 In another terminal, send a request without a token. It should be rejected by JWT

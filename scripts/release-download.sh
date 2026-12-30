@@ -61,13 +61,13 @@ for os in linux windows darwin; do
     done < <(binaries_for "$os")
 done
 [[ "$missing" == 0 ]] || die "the run did not produce every expected binary"
-chmod +x "$out"/agw-token-*
+chmod +x "$out"/agw-token*
 
 # The Build workflow only attests in a public repository: on a private one attestations
 # need a paid GitHub plan.
 if [[ "$(gh repo view "$repo" --json visibility --jq .visibility)" == "PUBLIC" ]]; then
     info "Checking build provenance attestations"
-    for f in "$out"/agw-token-*; do
+    for f in "$out"/agw-token*; do
         gh attestation verify "$f" --repo "$repo" --source-digest "$sha" --source-ref "refs/tags/$TAG" \
             --signer-workflow "$repo/.github/workflows/build.yaml" >/dev/null ||
             die "$(basename "$f") has no valid attestation from the $TAG build"

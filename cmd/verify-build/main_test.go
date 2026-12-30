@@ -120,16 +120,20 @@ func TestOtherBinaries(t *testing.T) {
 func TestRunWithArchive(t *testing.T) {
 	dir := t.TempDir()
 	unsigned := unsignedPE(t, 600)
+	// agw-tokenw.exe, the console-less build, is checked like the others.
+	unsignedGUI := unsignedPE(t, 700)
 	sumsFile := filepath.Join(dir, "SHA256SUMS-unsigned")
-	must(t, os.WriteFile(sumsFile, []byte(digest(unsigned)+"  agw-token-windows-amd64.exe\n"), 0o600))
+	must(t, os.WriteFile(sumsFile, []byte(digest(unsigned)+"  agw-token-windows-amd64.exe\n"+
+		digest(unsignedGUI)+"  agw-tokenw-windows-amd64.exe\n"), 0o600))
 
 	zipFile := filepath.Join(dir, "agw-token-1.2.3-windows-amd64.zip")
 	f, err := os.Create(zipFile)
 	must(t, err)
 	zw := zip.NewWriter(f)
 	for name, data := range map[string][]byte{
-		"agw-token.exe": sign(t, unsigned),
-		"README.md":     []byte("not checked"),
+		"agw-token.exe":  sign(t, unsigned),
+		"agw-tokenw.exe": sign(t, unsignedGUI),
+		"README.md":      []byte("not checked"),
 	} {
 		w, err := zw.Create(name)
 		must(t, err)
@@ -143,8 +147,10 @@ func TestRunWithArchive(t *testing.T) {
 	if code := run([]string{sumsFile, zipFile}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s%s", code, out.String(), errOut.String())
 	}
-	if !strings.Contains(out.String(), "agw-token.exe: OK (Windows binary, signature removed)") {
-		t.Errorf("output: %s", out.String())
+	for _, want := range []string{"agw-token.exe: OK (Windows binary, signature removed)", "agw-tokenw.exe: OK (Windows binary, signature removed)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q: %s", want, out.String())
+		}
 	}
 
 	bad := filepath.Join(dir, "agw-token.exe")

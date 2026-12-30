@@ -435,6 +435,16 @@ func TestValidationErrors(t *testing.T) {
 		{"space callback", map[string]string{"callback-path": "/a b"}, "callback-path"},
 		{"escaped callback", map[string]string{"callback-path": "/a%2Fb"}, "callback-path"},
 		{"dot callback", map[string]string{"callback-path": "/a/../cb"}, "callback-path"},
+		{"http gateway", map[string]string{"gateway": "http://gateway.example"}, "gateway"},
+		{"gateway without host", map[string]string{"gateway": "https://"}, "gateway"},
+		{"gateway with query", map[string]string{"gateway": "https://gw.example/?a=1"}, "gateway"},
+		{"gateway with credentials", map[string]string{"gateway": "https://u:p@gw.example"}, "gateway"},
+		{"listen on all interfaces", map[string]string{"proxy-listen": "0.0.0.0:18484"}, "proxy-listen"},
+		{"listen on a name", map[string]string{"proxy-listen": "gw.example:18484"}, "proxy-listen"},
+		{"listen without port", map[string]string{"proxy-listen": "127.0.0.1"}, "proxy-listen"},
+		{"listen on port 0", map[string]string{"proxy-listen": "127.0.0.1:0"}, "proxy-listen"},
+		{"bad login wait", map[string]string{"proxy-login-wait": "soon"}, "proxy-login-wait"},
+		{"bad cooldown", map[string]string{"proxy-login-cooldown": "-1m"}, "proxy-login-cooldown"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -455,6 +465,37 @@ func TestLoopbackHTTPIssuerAllowed(t *testing.T) {
 	for _, issuer := range []string{"http://127.0.0.1:9999", "http://localhost:1", "http://[::1]:2/x"} {
 		if err := CheckIssuerURL(issuer); err != nil {
 			t.Errorf("%s: %v", issuer, err)
+		}
+	}
+}
+
+func TestProxySettings(t *testing.T) {
+	home := t.TempDir()
+	base := map[string]string{"issuer": "https://issuer.example", "client-id": "c"}
+	c, err := load(t, home, base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Gateway != "" || c.ProxyListen != "127.0.0.1:18484" || c.ProxyLoginWait != 25*time.Second || c.ProxyLoginCooldown != 10*time.Minute {
+		t.Fatalf("defaults: gateway %q, listen %q, wait %v, cooldown %v", c.Gateway, c.ProxyListen, c.ProxyLoginWait, c.ProxyLoginCooldown)
+	}
+	key := c.Key()
+
+	writeFile(t, filepath.Join(home, FileName), `{"profiles": {"default": {"gateway": "https://gw.example/base/", "proxy-login-wait": "30s"}}}`)
+	c, err = load(t, home, base, map[string]string{"AGW_PROXY_LISTEN": "[::1]:19000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Gateway != "https://gw.example/base" || c.ProxyListen != "[::1]:19000" || c.ProxyLoginWait != 30*time.Second {
+		t.Fatalf("gateway %q, listen %q, wait %v", c.Gateway, c.ProxyListen, c.ProxyLoginWait)
+	}
+	// The proxy and the CLI share a sign-in.
+	if c.Key() != key {
+		t.Fatal("proxy settings changed the token cache key")
+	}
+	for _, gw := range []string{"http://127.0.0.1:8080", "http://localhost:1/v1", "https://gw.example"} {
+		if _, err := load(t, home, map[string]string{"issuer": "https://i.example", "client-id": "c", "gateway": gw}, nil); err != nil {
+			t.Errorf("gateway %s: %v", gw, err)
 		}
 	}
 }

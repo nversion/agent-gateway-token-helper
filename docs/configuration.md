@@ -17,6 +17,11 @@ agw-token logout --provider entra --tenant contoso.onmicrosoft.com
 | `login` | Sign in again, ignoring stored tokens, and print the new ID token. |
 | `logout` | Delete the tokens for the resolved configuration from the selected store. It does not revoke provider tokens or sign the browser out. |
 | `status` | Inspect stored credentials without refreshing or signing in. Show the user, expiry, store and config files; never print a token. |
+| `proxy` | Run a [local proxy](proxy.md) that forwards requests to `--gateway` with the ID token, for harnesses that only take an API key and a base URL. |
+| `proxy key` | Print the local key that harnesses send to the proxy as their API key, creating it on first use. |
+| `proxy --tray` | Run the proxy with an icon in the system tray or menu bar. Exits 0 at once when no `gateway` is configured, or when a proxy already runs on the port. |
+| `proxy install` | Start `proxy --tray` at login, with the flags given, and start it now. See [Start at login](proxy.md#start-at-login-and-the-tray-icon). |
+| `proxy uninstall` | Remove the start-at-login entry and stop the running proxy. |
 | `version` | Print the version and any compiled-in default provider. |
 | `help`, `-h`, `--help` | Print CLI help. |
 
@@ -66,6 +71,10 @@ the flag name without `--`.
 | `--login-timeout` | `AGW_LOGIN_TIMEOUT` | `5m` | Nonnegative Go duration limiting browser sign-in. |
 | `--store` | `AGW_STORE` | `auto` | `auto` for the platform backend, `file` for a file store. |
 | `--output` | `AGW_OUTPUT` | `raw` | `raw`, `json`, `headers`, `decoded`; see [Commands and output](#commands-and-output). |
+| `--gateway` | `AGW_GATEWAY` | Empty | Gateway base URL for [`proxy`](proxy.md), which requires it; other commands ignore it. HTTPS, or HTTP on loopback for tests. |
+| `--proxy-listen` | `AGW_PROXY_LISTEN` | `127.0.0.1:18484` | Loopback `host:port` the proxy listens on. |
+| `--proxy-login-wait` | `AGW_PROXY_LOGIN_WAIT` | `25s` | Go duration a proxied request waits for a browser sign-in before failing with 401. |
+| `--proxy-login-cooldown` | `AGW_PROXY_LOGIN_COOLDOWN` | `10m` | Go duration after a failed sign-in before the proxy opens the browser again by itself. |
 
 Boolean flags can be written as `--no-browser` or `--no-browser=false`. In environment
 variables use `true` or `false`; JSON profiles can use JSON booleans. Durations use
@@ -126,6 +135,10 @@ replaces the user config directory. The file next to the executable is still rea
 
 The `.msi` installs all three executables for every user of the machine, into
 `C:\Program Files\Agent Gateway helper`, and adds that directory to the system `PATH`.
+It also installs `agw-tokenw.exe`, the same program without a console window, which
+[`agw-token proxy install`](proxy.md#start-at-login-and-the-tray-icon) uses to start the
+proxy at login. Nothing starts at login unless a user runs that, or the MSI is installed
+with `AGW_PROXY_AUTOSTART=1` ([Deploying with an MDM](mdm.md#starting-the-proxy-at-login)).
 Installing needs administrator rights once; tokens and config stay per user. Installing
 a newer `.msi` replaces the old version, and it is removed again under Settings > Apps
 as "Agent Gateway helper". For unattended installs, e.g. from Intune:
@@ -372,7 +385,8 @@ one, `agw-token` fails and says so.
 Token storage is keyed by the resolved issuer URL, client ID, scopes (order-independent)
 and extra authorization parameters, excluding `prompt`. The profile name is not part
 of that key. Equivalent profiles share credentials in the same store, and changing
-`min-valid`, output format or account-picker behavior does not create another account.
+`min-valid`, output format, account-picker behavior or the proxy settings does not
+create another account.
 
 `login` replaces the entry for that key after a successful sign-in. `logout` deletes
 that entry, affecting every profile that shares it; it does not clear all profiles or
