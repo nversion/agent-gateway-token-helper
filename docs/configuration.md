@@ -115,6 +115,7 @@ the flag name without `--`.
 | `--login-timeout` | `AGW_LOGIN_TIMEOUT` | `5m` | Nonnegative Go duration limiting browser sign-in. |
 | `--store` | `AGW_STORE` | `auto` | `auto` for the platform backend, `file` for a file store. |
 | `--output` | `AGW_OUTPUT` | `raw` | `raw`, `json`, `headers`, `decoded`; see [Commands and output](#commands-and-output). |
+| `--harness` | `AGW_HARNESS` | Detected | Name of the program that needs the token, shown on the sign-in page: a harness name such as `claude-code`, or any text. See [How the caller is named](#how-the-caller-is-named). |
 | `--gateway` | `AGW_GATEWAY` | Empty | Gateway base URL for [`proxy`](proxy.md), which requires it; other commands ignore it. HTTPS, or HTTP on loopback for tests. |
 | `--proxy-listen` | `AGW_PROXY_LISTEN` | `127.0.0.1:18484` | Loopback `host:port` the proxy listens on. |
 | `--proxy-login-wait` | `AGW_PROXY_LOGIN_WAIT` | `25s` | Go duration a proxied request waits for a browser sign-in before failing with 401. |
@@ -126,6 +127,39 @@ units such as `s`, `m` and `h`, for example `30s` or `1h30m`.
 
 `AGW_HOME` is an additional environment-only setting for the config, cache and file-store
 directories; it has no flag or profile key. `-h` and `--help` have no environment equivalent.
+
+## How the caller is named
+
+When a harness needs a token and you have to sign in, the browser first opens a page
+from `agw-token` itself. It says which application asked, for which gateway and with
+which provider, and continues to the provider after 5 seconds. With `--no-browser` there
+is no such page.
+
+When a harness runs `agw-token`, the first of these that gives a name wins:
+
+1. the `harness` setting: `--harness`, `AGW_HARNESS` or the profile
+2. environment variables that the harness sets for the programs it starts
+3. the nearest parent process that is a known harness
+
+For a request through the [local proxy](proxy.md#signing-in), which ignores the `harness`
+setting:
+
+1. the marker in the base URL, `/.agw/harness/<name>`
+2. the request's `User-Agent` header
+
+If nothing matches, the page says "An application on this computer". A name from 1 is
+shown as it is, and a detected one is followed by "(detected)". Known names are
+`claude-code`, `claude-desktop`, `codex`, `copilot`, `gemini-cli` and `antigravity`,
+which are shown as "Claude Code" and so on; other text is shown as you wrote it, up to 60
+characters.
+
+The name is a hint, not a security check: any program on your computer can claim to be
+another. It does not change which token is used. Detection has been confirmed only for
+Claude Code's shell commands and Gemini CLI's `User-Agent`, both on macOS; for the other
+harnesses it is a best guess.
+
+`agw-token login` and the tray's **Sign in** open the same page, but it says that you
+started the sign-in and names no application.
 
 ## Where settings come from
 

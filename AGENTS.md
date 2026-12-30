@@ -14,8 +14,8 @@ staticcheck, unused, misspell, modernize, plus gofmt and goimports. Details that
   go in three groups - stdlib, third-party, then this module - each separated by a blank
   line. Format with `goimports -local github.com/nversion/agent-gateway-token-helper -w <files>`.
 - Unchecked errors: in tests use `defer func() { _ = w.Close() }()`.
-- `internal/store`, `internal/lock`, `internal/browser`, `internal/tray` and
-  `internal/autostart` have per-OS files. The script vets and lints with `GOOS=windows`
+- `internal/store`, `internal/lock`, `internal/browser`, `internal/caller`,
+  `internal/tray` and `internal/autostart` have per-OS files. The script vets and lints with `GOOS=windows`
   and `GOOS=linux` too; the cgo Keychain and menu bar code (`keychain_darwin.go`,
   `tray_darwin.go`) is only compiled on macOS.
 

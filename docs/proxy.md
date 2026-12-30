@@ -42,6 +42,9 @@ Then configure the harness:
   `http://127.0.0.1:18484/v1/messages` goes to `https://gateway.example.com/v1/messages`.
 - **API key:** the output of `agw-token proxy key`.
 
+To have the sign-in page name the harness, add `/.agw/harness/<name>` to the base URL; see
+[Signing in](#signing-in).
+
 ## Start at login and the tray icon
 
 To have the proxy run in the background from login, with an icon in the system tray
@@ -157,6 +160,29 @@ in. All requests that arrive meanwhile wait for that one sign-in, for up to
 window was opened. The sign-in continues, and the next request after it finishes
 succeeds.
 
+The browser first shows a page from `agw-token` that says which application needs the
+sign-in, for which gateway and with which provider. It continues to the provider after 5
+seconds, or at once with **Continue to sign in**. Afterwards the browser shows who is
+signed in, or what went wrong.
+
+To tell the proxy which application is calling, put a marker in the harness's base URL:
+
+```text
+http://127.0.0.1:18484/.agw/harness/claude-code
+```
+
+The last part is a harness name such as `claude-code`, or your own text,
+percent-encoded (`Our%20bot`). The proxy removes the marker before it forwards the
+request, so `http://127.0.0.1:18484/.agw/harness/claude-code/v1/messages` also goes to
+`https://gateway.example.com/v1/messages`. Some harnesses may drop or change a path in
+their base URL; if requests fail with the marker, leave it out. Without a marker the proxy
+looks for a known harness in the `User-Agent` header, and the page then adds
+"(detected)" to the name.
+
+If several requests wait for the same sign-in, the page names the one that started it.
+The name is only a hint, because any program on your computer can send any marker. See
+[How the caller is named](configuration.md#how-the-caller-is-named).
+
 If a sign-in fails or nobody completes it within `login-timeout`, the proxy does not
 open the browser again by itself for `proxy-login-cooldown`. That way a harness that
 retries in the background does not open window after window. Requests during the
@@ -188,7 +214,7 @@ curl -s -H "x-api-key: $(agw-token proxy key)" http://127.0.0.1:18484/.agw/statu
   log and, on Linux without a dialog tool, the decoded token without its signature while you
   look at it.
 - The log records the time, method, path, status and duration of each request, plus
-  sign-in events. It never records request headers, bodies or query strings, tokens or
+  sign-in events with the name of the application that caused them. It never records request headers, bodies or query strings, tokens or
   the key.
   It is capped at 1 MiB; the previous megabyte is kept as `proxy.log.1`.
 
