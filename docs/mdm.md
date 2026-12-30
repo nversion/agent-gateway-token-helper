@@ -372,6 +372,68 @@ again before apps see them. Not tested.
 
 Antigravity reads these settings at startup, so users restart it after a change.
 
+## Deploying the Copilot settings
+
+VS Code has no machine-wide file for Copilot's own models, and the proxy's local key is
+different for every user, so the [Copilot guide](copilot.md#vs-code)'s
+`chatLanguageModels.json` has to be written per user, by a script that runs as that
+user: a Jamf policy with the **Login** trigger that runs the script as the logged-in
+user, an Intune shell script with **Run script as signed-in user**, or on Windows an
+Intune PowerShell script with **Run this script using the logged on credentials**.
+Deploy the [proxy at login](#starting-the-proxy-at-login) as well.
+
+For macOS and Linux:
+
+```sh
+#!/bin/sh
+# Run as the user, not as root.
+case "$(uname)" in
+Darwin) dir="$HOME/Library/Application Support/Code/User" ;;
+*) dir="$HOME/.config/Code/User" ;;
+esac
+file="$dir/chatLanguageModels.json"
+[ -e "$file" ] && exit 0
+key=$(/usr/local/bin/agw-token proxy key) || exit 1
+umask 077
+mkdir -p "$dir"
+cat > "$file" <<EOF
+[
+  {
+    "name": "Agent Gateway",
+    "vendor": "customendpoint",
+    "apiType": "messages",
+    "models": [
+      {
+        "id": "claude-sonnet-5",
+        "name": "Claude Sonnet 5 (gateway)",
+        "url": "http://127.0.0.1:18484",
+        "toolCalling": true,
+        "vision": true,
+        "maxInputTokens": 200000,
+        "maxOutputTokens": 64000,
+        "requestHeaders": { "x-api-key": "$key" }
+      }
+    ]
+  }
+]
+EOF
+```
+
+The script leaves an existing file alone, so that it does not remove models a user has
+added; those users add the group by hand. To change the models later, deploy a script
+that replaces the file. On Windows the file is
+`%APPDATA%\Code\User\chatLanguageModels.json` and the same steps apply in PowerShell.
+
+The file with a key in a request header is tested with VS Code 1.151 on macOS; the
+script was run by hand, not through an MDM, and Windows is not tested. Two things to
+know:
+
+- A user signed in to GitHub Copilot sees the gateway models on a second tab of the
+  model picker, beside Copilot's own models. This file adds models; it does not remove
+  Copilot's. Restricting those is done in the organisation's Copilot policies on GitHub.
+- If users turn on Settings Sync, check whether this file is synced: the key is only
+  valid on the machine it was written on. Not tested.
+
 ## Checking a device
 
 On the device, confirm the helper and its configuration first:

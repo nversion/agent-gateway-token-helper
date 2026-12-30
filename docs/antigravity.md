@@ -12,7 +12,6 @@ the snippets below.
 | VS Code extension | Tested: it runs the CLI, which runs the key helper. Visual Studio works the same way according to Google; not tested. |
 | JetBrains IDEs and Zed | Through `agy acp`, according to Google. Not tested. |
 | Desktop app | Gateway mode works, but it does not run a key helper, so it needs the [local proxy](#desktop-app). |
-| Web | Not supported by Google. |
 
 > Tested with Antigravity CLI 1.6.5 on macOS against agentgateway v1.8.1. The key
 > helper and `~/.gemini/config/config.json` are not in Google's documentation, which

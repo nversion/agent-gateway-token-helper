@@ -100,11 +100,12 @@ for (const [name, form] of Object.entries(configs)) {
                 }
                 if (k.file === "chatLanguageModels.json") {
                     expect(Array.isArray(o) && o.length === 1 && o[0].vendor === "customendpoint", id + ": provider group");
-                    expect(o[0].apiKey === "${input:agwProxyKey}", id + ": apiKey must be an input reference");
+                    expect(!("apiKey" in o[0]), id + ": no apiKey: VS Code only reads its own secret reference");
                     expect(o[0].apiType === c.copilotApi, id + ": apiType");
                     const mdl = o[0].models[0];
                     for (const key of ["id", "name", "url", "toolCalling", "vision", "maxOutputTokens", "maxInputTokens"]) { expect(key in mdl, id + ": model needs " + key); }
                     expect(mdl.url === "http://127.0.0.1:" + c.proxyPort && mdl.id === c.copilotModel, id + ": model url and id");
+                    expect(mdl.requestHeaders && mdl.requestHeaders["x-api-key"] === "REPLACE-WITH-agw-token-proxy-key", id + ": local key placeholder in x-api-key");
                 }
                 if (k.harness === "gemini") {
                     expect(o.security.auth.selectedType === "gemini-api-key", id + ": selectedType");

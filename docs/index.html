@@ -755,13 +755,13 @@ var AGW = (function () {
 
     var PROXY_DEFAULT_PORT = 18484;
 
-    // VS Code's Custom Endpoint provider. The key cannot be in the file: VS Code resolves
-    // apiKey from its secret storage and asks for it.
+    // VS Code's Custom Endpoint provider. apiKey is left out: VS Code only reads it as a
+    // reference to its secret storage that it writes itself. The local key goes in a
+    // request header instead, which the proxy accepts.
     function genCopilot(c) {
         return JSON.stringify([{
             name: "Agent Gateway",
             vendor: "customendpoint",
-            apiKey: "${input:agwProxyKey}",
             apiType: c.copilotApi,
             models: [{
                 id: c.copilotModel,
@@ -770,7 +770,8 @@ var AGW = (function () {
                 toolCalling: true,
                 vision: true,
                 maxInputTokens: 200000,
-                maxOutputTokens: 64000
+                maxOutputTokens: 64000,
+                requestHeaders: { "x-api-key": KEY_PLACEHOLDER }
             }]
         }], null, 2) + "\n";
     }
@@ -1099,14 +1100,15 @@ var AGW = (function () {
         ["windows", "macos", "linux"].forEach(function (os) {
             out.push({
                 harness: "copilot", os: os, file: "chatLanguageModels.json", mime: "application/json",
-                dest: VSCODE_USER[os] + "chatLanguageModels.json (add the group to the array; Chat: Manage Language Models opens it)",
+                dest: VSCODE_USER[os] + "chatLanguageModels.json (Chat: Open Language Models (JSON) opens it)",
                 content: genCopilot(c),
                 steps: compact([
                     installStep(c, os),
                     configStep(c, os),
                     loginStep(c, os)
                 ].concat(proxySteps(c, os), [
-                    "Add the group to <code>chatLanguageModels.json</code> (VS Code 1.122 or later). The key cannot go in the file: when VS Code asks for <code>agwProxyKey</code>, paste the local key. If it does not ask, add a Custom Endpoint provider through Chat: Manage Language Models, which asks for the key, and copy the <code>models</code> entry into the group it writes.",
+                    "VS Code 1.122 or later. Replace <code>" + KEY_PLACEHOLDER + "</code> with the local key. If the file already has groups, add this one to the array. Run <code>chmod 600</code> on the file on macOS and Linux, since it now holds the key.",
+                    "Do not move the key to an <code>apiKey</code> line: VS Code ignores a key typed there. When you are signed in to Copilot, the model is on the second tab of the model picker.",
                     "Set <code>maxInputTokens</code>, <code>maxOutputTokens</code> and <code>vision</code> to match the model. Inline suggestions, embeddings and semantic search still go to GitHub, not through the gateway.",
                     "Visual Studio 2026 (preview): add an OpenAI model provider with URL <code>" + xml(c.proxyURL) + "/v1</code> and the local key; the gateway must then serve OpenAI chat completions. Not yet tested; see <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/copilot.md#visual-studio\">GitHub Copilot</a>."
                 ]))

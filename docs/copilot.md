@@ -7,9 +7,10 @@ through the [local proxy](proxy.md): Copilot sends its requests to
 gateway with your ID token. The [setup generator](https://agw-token.nversion.dk/) fills
 in the files below.
 
-> **Not yet tested against a gateway.** This page is based on the VS Code documentation
-> and source as of VS Code 1.122 and on Microsoft's announcements for Visual Studio.
-> Report what you find.
+> **VS Code is tested**, with VS Code 1.151 (Copilot Chat 0.79) against agentgateway
+> v1.8.1: a chat with a Claude model through the proxy, signed in to GitHub Copilot and
+> also without a GitHub sign-in. Visual Studio is not tested; that section is based on
+> Microsoft's announcements.
 
 Only chat, agent mode and Copilot's utility requests use your model. Inline
 suggestions (completions), embeddings and semantic search still go to GitHub and need a
@@ -25,7 +26,7 @@ GitHub account and network access to it. The gateway does not see that traffic.
    agw-token proxy install --gateway https://gateway.example.com
    ```
 
-3. Print the local key; you paste it into Copilot below:
+3. Print the local key; it goes into the file below:
 
    ```sh
    agw-token proxy key
@@ -42,45 +43,68 @@ VS Code 1.122 or later. The **Custom Endpoint** provider is configured in
 | macOS | `~/Library/Application Support/Code/User/chatLanguageModels.json` |
 | Linux | `~/.config/Code/User/chatLanguageModels.json` |
 
-The command **Chat: Manage Language Models** opens it too. The file is a JSON array of
-provider groups; add this group:
+Add this group to the array in that file, with the output of `agw-token proxy key` in
+place of the placeholder. **Chat: Open Language Models (JSON)** opens the file.
 
 ```json
 [
   {
     "name": "Agent Gateway",
     "vendor": "customendpoint",
-    "apiKey": "${input:agwProxyKey}",
     "apiType": "messages",
     "models": [
       {
-        "id": "claude-sonnet",
+        "id": "claude-sonnet-5",
         "name": "Claude Sonnet (gateway)",
         "url": "http://127.0.0.1:18484",
         "toolCalling": true,
         "vision": true,
         "maxInputTokens": 200000,
-        "maxOutputTokens": 64000
+        "maxOutputTokens": 64000,
+        "requestHeaders": { "x-api-key": "<output of agw-token proxy key>" }
       }
     ]
   }
 ]
 ```
 
+The model then shows up in the chat model picker.
+
+- The key goes in `requestHeaders`, not in `apiKey`. VS Code reads `apiKey` only as a
+  reference to its own secret storage, which no file or script can fill: with a key
+  typed there it sends an empty key, and the chat fails with the proxy's message
+  "missing or wrong local key". VS Code refuses `authorization` and `api-key` in
+  `requestHeaders`; `x-api-key` passes, and the proxy reads the key from it whatever the
+  API format.
+- The file now holds the local key, so make it readable only by you (`chmod 600`). The
+  key only opens the proxy on your own machine; it is not a gateway credential.
 - `id` is the model name as the gateway knows it, for example `claude-haiku` in the
-  [minimal gateway setup](agent-gateway.md). Set the token limits and `vision` to match
-  the model.
+  [minimal gateway setup](agent-gateway.md). A gateway that serves `claude-sonnet-*`
+  answers 404 for `claude-sonnet`; use a full name such as `claude-sonnet-5`. Set the
+  token limits and `vision` to match the model.
 - `apiType` is the API format the gateway serves for that model: `messages` (Anthropic),
   `chat-completions` (OpenAI, the default) or `responses`. VS Code appends `/v1/messages`,
-  `/v1/chat/completions` or `/v1/responses` to `url`. The proxy accepts the key in the
-  header each format uses (`x-api-key` or `Authorization: Bearer`).
-- `apiKey` cannot hold the key itself: VS Code reads it from its secret storage, and a
-  literal value in the file does not work. When VS Code asks for `agwProxyKey`, paste the
-  output of `agw-token proxy key`. If it does not ask, add a **Custom Endpoint**
-  provider through **Chat: Manage Language Models**, which asks for the key and stores
-  it, and then copy the `models` entry into the group it writes.
+  `/v1/chat/completions` or `/v1/responses` to `url`. A model can set its own `apiType`,
+  so one group can hold Claude and Gemini models.
+- Use `messages` for Claude models. With `chat-completions` Copilot sends `temperature`
+  and `top_p`, which newer Claude models refuse ("temperature is deprecated for this
+  model"), unless the gateway
+  [drops them](agent-gateway.md#dropping-sampling-parameters-for-claude).
+  `chat-completions` works for Gemini models. `responses` only works if the gateway
+  serves the Responses API for the model; agentgateway does not convert it for Claude
+  on Vertex AI.
+- Start a new chat when you switch to a Gemini model. Gemini refuses a conversation
+  whose earlier tool calls were made by another model or through another API format
+  ("Function call is missing a thought_signature").
+- No GitHub sign-in is needed for chat with your own model: choose **Continue without
+  Signing In** when VS Code offers to sign in.
+- When you are signed in to Copilot, the model picker opens on the **Copilot** tab, which
+  lists only Copilot's own models. Yours is on the tab next to it; the search icon in
+  the picker finds it by name too.
 
-The model then shows up in the chat model picker.
+The [setup generator](https://agw-token.nversion.dk/) writes this file, and
+[Deploying with an MDM](mdm.md#deploying-the-copilot-settings) has a script that writes
+it for each user.
 
 ## Visual Studio
 
