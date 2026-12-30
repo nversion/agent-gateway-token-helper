@@ -153,21 +153,41 @@ func page(title, head, body string) string {
 ` + head + `<title>agw-token: ` + html.EscapeString(title) + `</title>
 <style>` + css + `</style></head>
 <body><main>
-<p class="brand">agw-token</p>
+<div class="top"><p class="brand">agw-token</p>
+<label class="theme small"><input type="checkbox" id="theme" aria-label="Switch between light and dark mode"><span class="dark">Dark mode</span><span class="light">Light mode</span></label></div>
 ` + body + `</main></body></html>
 `
 }
 
+const (
+	lightColors = `{color-scheme:light;--bg:#f6f7f9;--panel:#fff;--text:#1d2026;--muted:#5d6470;--border:#d9dde3;--accent:#2457c5;--accent-text:#fff;--err-bg:#fdecec;--err-border:#e39a9a;--to-dark:inline;--to-light:none}`
+	darkColors  = `{color-scheme:dark;--bg:#15171b;--panel:#1e2126;--text:#e7e9ee;--muted:#9aa2ad;--border:#343941;--accent:#6f9cf0;--accent-text:#0f1420;--err-bg:#3d1f1f;--err-border:#7a3a3a;--to-dark:none;--to-light:inline}`
+)
+
+// The button in the corner is a hidden checkbox that switches to the theme the
+// system does not use, and its label names the theme it switches to.
+// It is plain CSS, so the choice lasts for one page. The rules that use :has
+// stand alone because a browser without it drops them; it then follows the
+// system and hides the switch.
 const css = `
-:root{color-scheme:light dark;--bg:#f6f7f9;--panel:#fff;--text:#1d2026;--muted:#5d6470;--border:#d9dde3;--accent:#2457c5;--accent-text:#fff;--err-bg:#fdecec;--err-border:#e39a9a}
-@media(prefers-color-scheme:dark){:root{--bg:#15171b;--panel:#1e2126;--text:#e7e9ee;--muted:#9aa2ad;--border:#343941;--accent:#6f9cf0;--accent-text:#0f1420;--err-bg:#3d1f1f;--err-border:#7a3a3a}}
+:root` + lightColors + `
+@media(prefers-color-scheme:dark){:root` + darkColors + `}
+@media(prefers-color-scheme:light){:root:has(#theme:checked)` + darkColors + `}
+@media(prefers-color-scheme:dark){:root:has(#theme:checked)` + lightColors + `}
+@supports not selector(:has(a)){.theme{display:none}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:32rem;margin:0 auto;padding:4rem 0;width:calc(100% - 2rem)}
 h1{margin:0;font-size:28px;line-height:1.2;font-weight:650}
 p,dl,.error{margin:18px 0 0}
 strong{font-weight:650}
-.brand{margin:0 0 18px;font-size:13px;font-weight:600;color:var(--muted)}
+.top{display:flex;justify-content:space-between;align-items:center;margin:0 0 18px}
+.theme{position:relative;padding:4px 12px;border:1px solid var(--border);border-radius:999px;background:var(--panel);cursor:pointer}
+.theme:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.theme input{position:absolute;opacity:0;pointer-events:none}
+.dark{display:var(--to-dark)}
+.light{display:var(--to-light)}
+.brand{margin:0;font-size:13px;font-weight:600;color:var(--muted)}
 .muted,.small,dt{color:var(--muted)}
 .small{font-size:13px}
 dl{display:grid;grid-template-columns:minmax(6rem,9rem) minmax(0,1fr);row-gap:6px;padding:14px 16px;background:var(--panel);border:1px solid var(--border);border-radius:8px;font-size:14px}

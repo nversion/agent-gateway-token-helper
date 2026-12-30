@@ -199,6 +199,22 @@ func TestLandingPage(t *testing.T) {
 	}
 }
 
+// Every page can be switched between light and dark without a script.
+func TestThemeSwitch(t *testing.T) {
+	for name, body := range map[string]string{
+		"landing":   landingPage(&Landing{}, "/x/go", "https://idp.example.com/", time.Now(), time.Minute),
+		"signed in": signedInPage("a@example.com", ""),
+		"failed":    failedPage(io.EOF),
+	} {
+		t.Run(name, func(t *testing.T) {
+			contains(t, body, `<input type="checkbox" id="theme"`, ":has(#theme:checked)")
+			if strings.Contains(body, "<script") {
+				t.Error("page has a script")
+			}
+		})
+	}
+}
+
 func TestDescribe(t *testing.T) {
 	for d, want := range map[time.Duration]string{
 		5 * time.Minute:         "5 minutes",
