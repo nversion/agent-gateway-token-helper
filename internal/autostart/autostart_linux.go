@@ -7,12 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/nversion/agent-gateway-token-helper/internal/change"
 )
 
 // desktopPath is the XDG autostart file. Autostart entries run inside the
 // graphical session, so the proxy finds the session bus for its tray and a
 // display for xdg-open.
-func desktopPath() (string, error) {
+func desktopPath(system bool) (string, error) {
+	if system {
+		return "/etc/xdg/autostart/" + Label + ".desktop", nil
+	}
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if dir == "" {
 		home, err := os.UserHomeDir()
@@ -52,22 +57,27 @@ X-GNOME-Autostart-enabled=true
 `)
 }
 
+func entryChange(e Entry, system bool) (change.Change, error) {
+	path, err := desktopPath(system)
+	if err != nil {
+		return nil, err
+	}
+	return &change.File{Path: path, Data: desktopFile(e), System: system}, nil
+}
+
 func install(e Entry) (string, error) {
-	path, err := desktopPath()
+	c, err := entryChange(e, false)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := c.Apply(); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, desktopFile(e), 0o644); err != nil {
-		return "", err
-	}
-	return path, startDetached(e)
+	return c.Target(), startDetached(e)
 }
 
 func uninstall() (string, bool, error) {
-	path, err := desktopPath()
+	path, err := desktopPath(false)
 	if err != nil {
 		return "", false, err
 	}

@@ -100,6 +100,8 @@ The setup generator at `docs/index.html` is checked by `scripts/check-generator.
 (Node, no packages), which `scripts/linting.sh` runs when `node` is installed. It
 generates every file for a few configurations and validates them; on macOS it also lints
 the plists with `plutil`. Pass `--write <dir>` to look at the files it produces.
+It also compares the output with `internal/harness/testdata/generator`, which the Go tests
+hold `agw-token setup` to. After changing both on purpose, run it with `--update-golden`.
 `docs/` is published to GitHub Pages by `.github/workflows/pages.yaml`, which runs the
 check and then uploads the folder with `actions/upload-pages-artifact` and publishes it
 with `actions/deploy-pages`, like the root site in `nversion/nversion.github.io`. It runs

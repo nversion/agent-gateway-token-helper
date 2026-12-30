@@ -1,7 +1,6 @@
 package autostart
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,7 +8,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
+
+	"github.com/nversion/agent-gateway-token-helper/internal/change"
 )
 
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
@@ -27,34 +27,38 @@ func commandLine(e Entry) string {
 	return strings.Join(parts, " ")
 }
 
+func entryChange(e Entry, system bool) (change.Change, error) {
+	return &change.Registry{
+		Machine: system,
+		Key:     runKey,
+		Values:  []change.Value{{Name: Label, Str: commandLine(e)}},
+		Owned:   []string{Label},
+	}, nil
+}
+
 func install(e Entry) (string, error) {
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
+	c, err := entryChange(e, false)
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = k.Close() }()
-	where := `HKCU\` + runKey + `\` + Label
-	if err := k.SetStringValue(Label, commandLine(e)); err != nil {
+	where := c.Target()
+	if err := c.Apply(); err != nil {
 		return where, err
 	}
 	return where, startDetached(e)
 }
 
 func uninstall() (string, bool, error) {
-	where := `HKCU\` + runKey + `\` + Label
-	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
-	if errors.Is(err, registry.ErrNotExist) {
-		return where, false, nil
-	}
+	c, err := entryChange(Entry{}, false)
 	if err != nil {
-		return where, false, err
+		return "", false, err
 	}
-	defer func() { _ = k.Close() }()
-	err = k.DeleteValue(Label)
-	if errors.Is(err, registry.ErrNotExist) {
-		return where, false, nil
+	where := c.Target()
+	found, err := c.Installed()
+	if err == nil && found {
+		err = c.Remove()
 	}
-	return where, err == nil, err
+	return where, found && err == nil, err
 }
 
 func executable(running string) (string, error) {

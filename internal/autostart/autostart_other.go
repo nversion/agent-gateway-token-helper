@@ -2,7 +2,15 @@
 
 package autostart
 
-import "syscall"
+import (
+	"syscall"
+
+	"github.com/nversion/agent-gateway-token-helper/internal/change"
+)
+
+func entryChange(Entry, bool) (change.Change, error) {
+	return nil, ErrUnsupported
+}
 
 func install(Entry) (string, error) {
 	return "", ErrUnsupported

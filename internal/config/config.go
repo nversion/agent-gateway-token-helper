@@ -129,6 +129,9 @@ type Sources struct {
 	// ExeDir is the executable's directory, searched for agw-token.json
 	// before the user config directory. Empty skips it.
 	ExeDir string
+	// SkipUserConfig leaves out agw-token.json in the user config directory,
+	// for machine-wide settings that must not depend on who writes them.
+	SkipUserConfig bool
 }
 
 // sources is the merged view of flags, environment and profiles that Load
@@ -153,15 +156,19 @@ func resolve(src Sources) (*sources, error) {
 	}
 
 	dirs, err := ResolveDirs(getenv)
-	if err != nil {
+	// An installer may run without a home directory; then there is no user
+	// config to skip either.
+	if err != nil && !src.SkipUserConfig {
 		return nil, err
 	}
 
 	var paths []string
-	if src.ExeDir != "" && src.ExeDir != dirs.Config {
+	if src.ExeDir != "" && (src.ExeDir != dirs.Config || src.SkipUserConfig) {
 		paths = append(paths, filepath.Join(src.ExeDir, FileName))
 	}
-	paths = append(paths, filepath.Join(dirs.Config, FileName))
+	if !src.SkipUserConfig {
+		paths = append(paths, filepath.Join(dirs.Config, FileName))
+	}
 	var files []*fileConfig
 	var read []string
 	for _, p := range paths {

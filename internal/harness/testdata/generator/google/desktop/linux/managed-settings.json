@@ -1,0 +1,8 @@
+{
+  "inferenceProvider": "gateway",
+  "inferenceGatewayBaseUrl": "https://agw.example.com",
+  "inferenceCredentialKind": "helper-script",
+  "inferenceCredentialHelper": "/opt/agw/bin/agw-token-google",
+  "inferenceCredentialHelperTtlSec": 1800,
+  "inferenceCredentialHelperTimeoutSec": 300
+}

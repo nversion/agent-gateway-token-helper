@@ -1,12 +1,14 @@
-// Package autostart adds and removes the per-user entry that starts
+// Package autostart adds and removes the entry that starts
 // "agw-token proxy --tray" at login: a LaunchAgent on macOS, a Run value in
-// the registry on Windows and an XDG autostart file on Linux. None of them
-// needs administrator rights.
+// the registry on Windows and an XDG autostart file on Linux. The per-user
+// entry needs no administrator rights; the machine-wide one does.
 package autostart
 
 import (
 	"errors"
 	"strings"
+
+	"github.com/nversion/agent-gateway-token-helper/internal/change"
 )
 
 // Label names the entry: the LaunchAgent label, the Run value and the
@@ -39,13 +41,20 @@ func quote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(s) + `"`
 }
 
-// Install writes the entry, replacing an earlier one, and starts the
-// command now. It returns where the entry was written.
+// Change describes writing the entry, for the current user or, with system,
+// for every user of the machine. It only writes the entry: it does not start
+// or stop the command.
+func Change(e Entry, system bool) (change.Change, error) {
+	return entryChange(e, system)
+}
+
+// Install writes the current user's entry, replacing an earlier one, and
+// starts the command now. It returns where the entry was written.
 func Install(e Entry) (string, error) {
 	return install(e)
 }
 
-// Uninstall removes the entry, and on macOS stops what it started. It
+// Uninstall removes the current user's entry, and on macOS stops what it started. It
 // returns where the entry was, and false if there was none.
 func Uninstall() (string, bool, error) {
 	return uninstall()

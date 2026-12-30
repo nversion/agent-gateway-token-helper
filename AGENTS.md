@@ -76,7 +76,9 @@ published by `.github/workflows/pages.yaml` on every push to `main` that touches
 build step, so the workflow uploads `docs/` as it is. When a harness doc changes what a
 file must contain, change the generator too; `scripts/check-generator.mjs` (run by
 `scripts/linting.sh` and by the Pages workflow before deploying) checks its output, so
-keep the generators in the `AGW` object free of DOM access. Never put real signing values
+keep the generators in the `AGW` object free of DOM access. `agw-token setup` writes the
+same settings from `internal/harness`: change both, then run the check with
+`--update-golden`, which rewrites the output the Go tests compare against. Never put real signing values
 (Apple identity, notary profile, Azure account or profile) in the repository; the docs
 use placeholders and show how to look them up.
 

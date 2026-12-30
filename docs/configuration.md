@@ -22,6 +22,7 @@ agw-token logout --provider entra --tenant contoso.onmicrosoft.com
 | `proxy --tray` | Run the proxy with an icon in the system tray or menu bar. Exits 0 at once when no `gateway` is configured, or when a proxy already runs on the port. |
 | `proxy install` | Start `proxy --tray` at login, with the flags given, and start it now. See [Start at login](proxy.md#start-at-login-and-the-tray-icon). |
 | `proxy uninstall` | Remove the start-at-login entry and stop the running proxy. |
+| `setup` | Write the configuration that points AI harnesses at `--gateway`. See [Setting up harnesses](#setting-up-harnesses). |
 | `version` | Print the version and any compiled-in default provider. |
 | `help`, `-h`, `--help` | Print CLI help. |
 
@@ -44,6 +45,39 @@ invalid commands, flags or configuration return 2.
 For `status`, `--output json` selects JSON; the other output values produce a readable
 summary. Diagnostics go to stderr. See [Shared tokens and account selection](#shared-tokens-and-account-selection)
 for the scope of login and logout.
+
+## Setting up harnesses
+
+`agw-token setup` writes harness configuration with `agw-token` as the credential
+helper. Name the harnesses, separated by commas, or `all` for every one that supports the
+scope on this system:
+
+```sh
+# Every user of the machine, as root or from an elevated prompt
+sudo agw-token setup claude-desktop,claude-code --system --provider entra --gateway https://gateway.example.com
+```
+
+| Harness | `--user` (default) | `--system` |
+|---|---|---|
+| `claude-desktop` | Windows, with administrator rights | Windows and Linux; on macOS use an [MDM profile](mdm.md#macos-1) |
+| `claude-code` | Not yet | `managed-settings.d/50-agw-token.json`, which users cannot override |
+| `proxy` | The same as `proxy install` | A start-at-login entry for every user, from their next login |
+
+Codex, Copilot, Gemini CLI and Antigravity are not supported yet; follow their guides.
+
+- Running it again changes only what differs, so run it after every upgrade.
+- `--dry-run` shows what would be written. `--check` writes nothing and exits 1 if
+  anything differs, for example as an Intune detection script. Neither needs
+  administrator rights.
+- `--remove` removes what `setup` wrote. It leaves Claude Desktop settings alone when
+  their credential helper is not `agw-token`.
+- `--ttl` (240 seconds) is how long a harness reuses a token and must be below
+  `min-valid`; `--timeout` (300 seconds) is how long it waits for the helper.
+- The gateway and provider come from flags or `agw-token.json`. `AGW_*` variables are
+  ignored, because the harness runs the helper without them, and `--system` reads only
+  the `agw-token.json` next to the executable.
+- On Linux, `claude-desktop` refuses to replace a `managed-settings.json` that also
+  holds settings it does not write.
 
 ## Flags and environment variables
 

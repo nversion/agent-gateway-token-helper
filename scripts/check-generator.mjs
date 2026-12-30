@@ -2,13 +2,17 @@
 // Checks the setup generator in docs/index.html without a browser: loads the AGW module
 // from the page, generates every file for a few configurations, and verifies that the
 // output parses (JSON, plist via plutil where available, TOML shape, .reg shape).
-// scripts/linting.sh runs it. Usage: node scripts/check-generator.mjs [--write <dir>]
+// scripts/linting.sh runs it. Usage: node scripts/check-generator.mjs [--write <dir>] [--update-golden]
+//
+// The files under internal/harness/testdata/generator are the generator's output that
+// "agw-token setup" is tested against. Each must equal what the generator makes now;
+// --update-golden rewrites them.
 
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import vm from "node:vm";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -46,6 +50,11 @@ const uuids = { profile: "11111111-2222-4333-8444-555555555555", payload: "66666
 const plutil = spawnSync("plutil", ["-help"]).status !== null;
 const writeDir = process.argv.indexOf("--write") >= 0 ? process.argv[process.argv.indexOf("--write") + 1] : null;
 
+const goldenDir = join(root, "internal/harness/testdata/generator");
+const updateGolden = process.argv.includes("--update-golden");
+const golden = new Set(readdirSync(goldenDir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile()).map((e) => relative(goldenDir, join(e.parentPath, e.name)).replaceAll("\\", "/")));
+
 let failures = 0, files = 0;
 const fail = (msg) => { failures++; console.error("FAIL " + msg); };
 const expect = (cond, msg) => { if (!cond) { fail(msg); } };
@@ -76,6 +85,11 @@ for (const [name, form] of Object.entries(configs)) {
         expect(!/undefined|NaN|\[object/.test(k.content), id + ": placeholder leaked into output");
         const hl = AGW.highlight(k.content, AGW.langOf(k.file));
         expect(hl.replace(/<span class="tk-[a-z]+">|<\/span>/g, "") === AGW.xml(k.content), id + ": highlighting changed the text");
+        const goldenFile = `${name}/${k.harness}/${k.os}/${k.file}`;
+        if (golden.delete(goldenFile)) {
+            if (updateGolden) { writeFileSync(join(goldenDir, goldenFile), k.content); }
+            else { expect(readFileSync(join(goldenDir, goldenFile), "utf8") === k.content, goldenFile + ": differs from internal/harness/testdata/generator; change internal/harness too, then run with --update-golden"); }
+        }
         if (writeDir) {
             const dir = join(writeDir, name, k.harness, k.os);
             mkdirSync(dir, { recursive: true });
@@ -214,6 +228,8 @@ for (const [name, form] of Object.entries(configs)) {
         expect(install && install.includes("--proxy-listen") === (c.proxyPort !== 18484), name + "/" + k.harness + "/" + k.os + ": --proxy-listen only for another port");
     }
 }
+
+for (const f of golden) { fail("internal/harness/testdata/generator/" + f + ": the generator no longer makes this file"); }
 
 // Spot checks on the highlighter.
 expect(AGW.highlight('{"a": 1}', "json") === '{<span class="tk-key">&quot;a&quot;</span>: <span class="tk-num">1</span>}', "json highlighting");
