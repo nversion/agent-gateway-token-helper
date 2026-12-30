@@ -183,9 +183,13 @@ It also installs `agw-tokenw.exe`, the same program without a console window, wh
 [`agw-token proxy install`](proxy.md#start-at-login-and-the-tray-icon) uses to start the
 proxy at login. Nothing starts at login unless a user runs that, or the MSI is installed
 with `AGW_PROXY_AUTOSTART=1` ([Deploying with an MDM](mdm.md#starting-the-proxy-at-login)).
+The property `AGW_SETUP=claude-code,codex` runs
+[`agw-token setup`](#setting-up-harnesses) for those harnesses with `--system`
+([Deploying with an MDM](mdm.md#from-the-windows-installer)).
 Installing needs administrator rights once; tokens and config stay per user. Installing
 a newer `.msi` replaces the old version, and it is removed again under Settings > Apps
-as "Agent Gateway helper". For unattended installs, e.g. from Intune:
+as "Agent Gateway helper". Uninstalling also removes what `agw-token setup --system`
+wrote; settings that `setup --user` wrote stay. For unattended installs, e.g. from Intune:
 
 ```bat
 msiexec /i agw-token-1.2.3-windows-amd64.msi /qn
@@ -213,9 +217,15 @@ e.g. from an MDM:
 sudo installer -pkg agw-token-1.2.3-darwin-arm64.pkg -target /
 ```
 
-macOS keeps a receipt but has no uninstaller. To remove the files and the receipt:
+The package can also run [`agw-token setup`](#setting-up-harnesses) for a list of
+harnesses from a configuration profile
+([Deploying with an MDM](mdm.md#from-the-macos-installer)).
+
+macOS keeps a receipt but has no uninstaller. To remove the machine-wide harness
+settings, the files and the receipt:
 
 ```sh
+sudo agw-token setup all --system --remove
 pkgutil --only-files --files dk.nversion.agw-token | sed 's|^|/|' | sudo xargs rm -f
 sudo pkgutil --forget dk.nversion.agw-token
 ```

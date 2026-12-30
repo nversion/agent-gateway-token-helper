@@ -963,6 +963,22 @@ var AGW = (function () {
         ];
     }
 
+    // Lets agw-token write the file instead, when it would write the same settings.
+    // flags are the ones for this harness only.
+    function setupStep(c, os, harness, scope, flags) {
+        var q = quoteFor(os);
+        var parts = [q(c.path[os]), "setup", harness, "--" + scope].concat(c.args, ["--gateway", q(c.gateway)], flags || []);
+        if (c.ttl !== 240) { parts.push("--ttl", String(c.ttl)); }
+        if (c.timeout !== 300) { parts.push("--timeout", String(c.timeout)); }
+        return "Or let agw-token write this file and skip the steps after this one: <code>" + (scope === "system" && os !== "windows" ? "sudo " : "") + xml(parts.join(" ")) + "</code>" +
+            (scope === "system" && os === "windows" ? " from an elevated prompt" : "") + ". It keeps your other settings, and running it again after an upgrade only changes what differs.";
+    }
+
+    // The proxy flag of agw-token setup, for the harnesses that go through it.
+    function proxyFlags(c) {
+        return c.proxyPort === PROXY_DEFAULT_PORT ? [] : ["--proxy-listen", "127.0.0.1:" + c.proxyPort];
+    }
+
     function compact(list) { return list.filter(function (s) { return !!s; }); }
 
     // Each card is one file (or snippet) for one platform.
@@ -990,6 +1006,7 @@ var AGW = (function () {
                 installStep(c, "windows"),
                 configStep(c, "windows"),
                 loginStep(c, "windows"),
+                c.hive === "HKLM" ? setupStep(c, "windows", "claude-desktop", "system") : null,
                 c.hive === "HKLM"
                     ? "Import <code>claude-gateway.reg</code> as administrator (double-click it, or <code>reg import claude-gateway.reg</code> from an elevated prompt). Group Policy and Intune can write the same values; see <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/mdm.md#windows-1\">Deploying with an MDM</a>."
                     : "Import <code>claude-gateway.reg</code> as that user (double-click it, or <code>reg import claude-gateway.reg</code>). Nothing may be set under <code>HKLM\\SOFTWARE\\Policies\\Claude</code>, or these values are ignored.",
@@ -1027,6 +1044,7 @@ var AGW = (function () {
                 installStep(c, "linux"),
                 configStep(c, "linux"),
                 loginStep(c, "linux"),
+                setupStep(c, "linux", "claude-desktop", "system"),
                 "Install the file as root: <code>sudo install -d -m 755 -o root /etc/claude-desktop &amp;&amp; sudo install -m 644 -o root managed-settings.json /etc/claude-desktop/</code>. Claude Desktop rejects the file when it, or the directory, is a symlink or writable by anyone but root.",
                 "Install Claude Desktop and start it. Rejected files are logged in <code>~/.config/Claude/logs/main.log</code>."
             ])
@@ -1042,6 +1060,8 @@ var AGW = (function () {
                     installStep(c, os),
                     configStep(c, os),
                     loginStep(c, os),
+                    // setup does not write the experimental betas switch.
+                    c.noBetas ? null : setupStep(c, os, "claude-code", "user", c.mcpUrl ? ["--mcp-url", quoteFor(os)(c.mcpUrl)] : []),
                     "Merge the keys into your settings file. Claude Code runs <code>" + xml(helperCommand(c)) + "</code> from <code>PATH</code> and reuses the token for " + c.ttl + " seconds."
                 ])
             });
@@ -1068,7 +1088,8 @@ var AGW = (function () {
                     installStep(c, os),
                     configStep(c, os),
                     loginStep(c, os),
-                    "Merge the tables into your Codex config. The gateway must route the OpenAI Responses API under <code>/v1/responses</code>. An administrator can ship the file unchanged as <code>managed_config.toml</code> instead; see <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/mdm.md#deploying-the-codex-settings\">Deploying with an MDM</a>.",
+                    setupStep(c, os, "codex", "user"),
+                    "Merge the tables into your Codex config. The gateway must route the OpenAI Responses API under <code>/v1/responses</code>. An administrator can put the same file in <code>" + (os === "windows" ? "%ProgramData%\\OpenAI\\Codex\\" : "/etc/codex/") + "config.toml</code> as defaults for every user; see <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/mdm.md#deploying-the-codex-settings\">Deploying with an MDM</a>.",
                     c.args.length ? "<code>auth.args</code> needs a recent Codex release. For an older one, drop the <code>args</code> line and point <code>command</code> at a copy of the binary named <code>" + xml(c.namedBinary) + "</code> (see the Other harnesses tab)." : null,
                     "Don't combine the <code>auth</code> table with <code>env_key</code> or <code>requires_openai_auth</code>."
                 ])
@@ -1105,7 +1126,10 @@ var AGW = (function () {
                 steps: compact([
                     installStep(c, os),
                     configStep(c, os),
-                    loginStep(c, os)
+                    loginStep(c, os),
+                    // setup picks the API type from the model name.
+                    c.copilotApi === (/^claude/.test(c.copilotModel) ? "messages" : "chat-completions")
+                        ? setupStep(c, os, "proxy,copilot", "user", ["--copilot-model", quoteFor(os)(c.copilotModel)].concat(proxyFlags(c))) : null
                 ].concat(proxySteps(c, os), [
                     "VS Code 1.122 or later. Replace <code>" + KEY_PLACEHOLDER + "</code> with the local key. If the file already has groups, add this one to the array. Run <code>chmod 600</code> on the file on macOS and Linux, since it now holds the key.",
                     "Do not move the key to an <code>apiKey</code> line: VS Code ignores a key typed there. When you are signed in to Copilot, the model is on the second tab of the model picker.",
@@ -1125,7 +1149,8 @@ var AGW = (function () {
                 steps: compact([
                     installStep(c, os),
                     configStep(c, os),
-                    loginStep(c, os)
+                    loginStep(c, os),
+                    setupStep(c, os, "proxy,gemini-cli", "user", (c.geminiModel ? ["--gemini-model", quoteFor(os)(c.geminiModel)] : []).concat(proxyFlags(c)))
                 ].concat(proxySteps(c, os), [
                     "Save the file as <code>" + xml(dir) + ".env</code> and replace <code>" + KEY_PLACEHOLDER + "</code> with the local key. Gemini CLI loads it at every start, but only in a folder you have trusted: run <code>gemini</code> there once and accept the prompt. The base URL cannot be set in <code>settings.json</code>.",
                     "Gemini CLI 0.69 or later. It calls <code>/v1beta/models/&lt;model&gt;:streamGenerateContent</code>, which the gateway must serve; see <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/gemini-cli.md\">Gemini CLI</a>."
@@ -1157,6 +1182,7 @@ var AGW = (function () {
                     installStep(c, os),
                     configStep(c, os),
                     loginStep(c, os),
+                    setupStep(c, os, "antigravity", "user"),
                     os === "windows"
                         ? "Run the lines in PowerShell and open a new terminal. To configure every user of the machine, an administrator uses <code>\"Machine\"</code> in place of <code>\"User\"</code>; the CLI ignores the key helper in <code>admin_settings.json</code> on Windows. Not yet tested on Windows."
                         : "Add the lines to <code>~/.zshrc</code> (zsh, the macOS default) or <code>~/.bashrc</code> and open a new terminal.",
@@ -1171,11 +1197,13 @@ var AGW = (function () {
                     harness: "antigravity", os: os, file: "admin_settings.json", mime: "application/json",
                     dest: adminDir + "admin_settings.json - for every user of the machine, deployed by an administrator",
                     content: genAntigravityAdmin(c, os),
-                    steps: [
+                    steps: compact([
+                        configStep(c, os),
+                        setupStep(c, os, "antigravity", "system"),
                         "Use this instead of the environment variables to configure every user. Install it as root: <code>sudo install -d -m 755 " + xml(shellWord(adminDir)) + " &amp;&amp; sudo install -m 644 admin_settings.json " + xml(shellWord(adminDir)) + "</code>. Users cannot override it.",
                         "Unlike <code>config.json</code>, this file may name the key helper. " + (os === "macos" ? "Tested with Antigravity CLI 1.6.5." : "Tested on macOS only."),
                         "It switches every Antigravity product on the machine to the gateway. The desktop app runs no key helper, so it stops working on a machine with this file. See <a href=\"https://github.com/nversion/agent-gateway-token-helper/blob/main/docs/mdm.md#deploying-the-antigravity-settings\">Deploying with an MDM</a>."
-                    ]
+                    ])
                 });
             }
             out.push({

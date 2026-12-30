@@ -103,8 +103,8 @@ The model then shows up in the chat model picker.
   the picker finds it by name too.
 
 The [setup generator](https://agw-token.nversion.dk/) writes this file, and
-[Deploying with an MDM](mdm.md#deploying-the-copilot-settings) has a script that writes
-it for each user.
+[Deploying with an MDM](mdm.md#deploying-the-copilot-settings) shows how to write
+it for each user with `agw-token setup copilot`.
 
 ## Visual Studio
 

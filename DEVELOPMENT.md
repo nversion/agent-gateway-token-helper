@@ -51,6 +51,13 @@ property `AGW_PROXY_AUTOSTART=1` installs a machine-wide Run value for it (see
 `Secure="yes"` and `Permanent="no"`, so the script patches both after building, and
 checks the component condition and the secure property list with `msiinfo`.
 
+The public property `AGW_SETUP` runs `agw-token setup` from a custom action (see
+[Deploying with an MDM](docs/mdm.md#from-the-windows-installer)). It must not become a
+secure property, and the actions need explicit `Sequence` numbers; the comments in the
+`.wxs` say why, and the script checks both. On macOS,
+`packaging/macos/scripts/postinstall` does the same with the list from the preference
+`setup` in the domain `dk.nversion.agw-token`.
+
 ## Testing and linting
 
 Install Go (the version in `go.mod`) and the `golangci-lint` version pinned in

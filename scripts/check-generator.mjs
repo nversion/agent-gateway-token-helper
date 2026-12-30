@@ -82,6 +82,15 @@ for (const [name, form] of Object.entries(configs)) {
         expect(typeof k.content === "string" && k.content.length > 0, id + ": empty content");
         expect(k.content.endsWith("\n"), id + ": no trailing newline");
         expect(Array.isArray(k.steps) && k.steps.length > 0 && k.steps.every((s) => typeof s === "string"), id + ": steps");
+        // agw-token setup would write the same settings, so the steps offer it.
+        const setup = k.steps.find((s) => s.includes(" setup "));
+        const bySetup = (k.harness === "desktop" && ((k.os === "windows" && c.hive === "HKLM") || k.os === "linux")) || (k.harness === "code" && k.file === "settings.json" && !c.noBetas) ||
+            k.harness === "codex" || k.file === ".env" || (k.harness === "copilot" && c.copilotApi === "messages") ||
+            (k.harness === "antigravity" && k.file !== "config.json");
+        expect(!!setup === bySetup, id + ": setup step " + setup);
+        if (setup) {
+            expect(setup.includes(" --gateway " + c.gateway) && setup.includes("--ttl " + c.ttl) === (c.ttl !== 240) && setup.includes("--profile work") === (c.args.length > 0), id + ": setup flags " + setup);
+        }
         expect(!/undefined|NaN|\[object/.test(k.content), id + ": placeholder leaked into output");
         const hl = AGW.highlight(k.content, AGW.langOf(k.file));
         expect(hl.replace(/<span class="tk-[a-z]+">|<\/span>/g, "") === AGW.xml(k.content), id + ": highlighting changed the text");

@@ -21,8 +21,9 @@ timeout_ms = 300000
 refresh_interval_ms = 240000
 ```
 
-An administrator can ship the same tables to every machine as Codex's
-`managed_config.toml`; see [Deploying with an MDM](mdm.md#deploying-the-codex-settings).
+`agw-token setup codex` writes these tables for you and keeps the rest of the file; see
+[Setting up harnesses](configuration.md#setting-up-harnesses). An administrator can put
+them in Codex's system `config.toml` with `--system`; see [Deploying with an MDM](mdm.md#deploying-the-codex-settings).
 
 Codex sends requests to `base_url` plus `/responses`, so the gateway must route the
 OpenAI Responses API. `timeout_ms` has to cover a browser sign-in, hence 5 minutes

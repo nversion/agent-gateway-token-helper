@@ -10,7 +10,8 @@
 #             agw-tokenw.exe, LICENSE and README.md
 #
 # msiexec ... AGW_PROXY_AUTOSTART=1 also installs a machine-wide Run value that starts the
-# proxy at every login; see packaging/windows/agw-token.wxs.
+# proxy at every login, and AGW_SETUP=claude-desktop,codex runs "agw-token setup" for those
+# harnesses; see packaging/windows/agw-token.wxs.
 #
 # wixl (msitools 0.106) cannot target arm64 yet, so the arm64 package is built as x64
 # and then marked Arm64 in its summary information. The two only differ there: both
@@ -85,11 +86,28 @@ if [[ "$template" != "x64;1033" ]]; then
         "{$(new_guid)}"
 fi
 
-msiinfo export "$out" Environment | grep -q $'\t=-\\*PATH\t' || die "PATH entry in $out is not removed on uninstall"
+# has reads all of the table: with grep -q, msiinfo can die of a closed pipe, which
+# pipefail then reports as a missing row.
+has() { msiinfo export "$out" "$1" | grep "$2" >/dev/null; }
+has Environment $'\t=-\\*PATH\t' || die "PATH entry in $out is not removed on uninstall"
 # The start-at-login Run value must only be installed when AGW_PROXY_AUTOSTART=1.
-msiinfo export "$out" Component | grep -q $'^ProxyAutostart\t.*AGW_PROXY_AUTOSTART = "1"' ||
+has Component $'^ProxyAutostart\t.*AGW_PROXY_AUTOSTART = "1"' ||
     die "the ProxyAutostart component in $out has no AGW_PROXY_AUTOSTART condition"
-msiinfo export "$out" Property | grep -q $'^SecureCustomProperties\t.*AGW_PROXY_AUTOSTART' ||
+has Property $'^SecureCustomProperties\t.*AGW_PROXY_AUTOSTART' ||
     die "AGW_PROXY_AUTOSTART is not a secure property in $out"
-msiinfo suminfo "$out" | grep -qxF "Template: $template" || die "$out is not marked $template"
+# AGW_SETUP ends up on a command line that runs as SYSTEM; see the .wxs.
+if has Property $'^SecureCustomProperties\t.*AGW_SETUP'; then
+    die "AGW_SETUP must not be a secure property in $out"
+fi
+# "agw-token setup" has to run while its files are there: after InstallFiles (4000) and
+# before InstallFinalize, and for an uninstall before RemoveFiles.
+sequence="$(msiinfo export "$out" InstallExecuteSequence | tr -d '\r')"
+seq_of() { awk -F'\t' -v a="$1" '$1 == a { print $3 }' <<<"$sequence"; }
+for order in "InstallInitialize RemoveExistingProducts" "InstallInitialize RemoveSetup" "RemoveSetup RemoveFiles" "RemoveExistingProducts RunSetup" \
+    "InstallFiles RollbackSetup" "RollbackSetup RunSetup" "RunSetup InstallFinalize"; do
+    read -r first second <<<"$order"
+    [[ "$(seq_of "$first")" -gt 0 && "$(seq_of "$first")" -lt "$(seq_of "$second")" ]] ||
+        die "$first does not come before $second in $out"
+done
+msiinfo suminfo "$out" | grep -xF "Template: $template" >/dev/null || die "$out is not marked $template"
 info "Built $out"
